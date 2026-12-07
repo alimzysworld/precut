@@ -78,9 +78,9 @@ export function detectLevel(gray:ArrayLike<number>,width:number,height:number):n
 }
 
 /** Apply saved output geometry to retained plans without re-preparing media. */
-export function withClipTransforms<T extends {piece?:number;transform?:ClipTransform}>(pictures:T[],fx:CutVersion['pieceFx']):T[]{
+export function withClipTransforms<T extends {piece?:number;transform?:ClipTransform;layoutSource?:{transform?:ClipTransform}}>(pictures:T[],fx:CutVersion['pieceFx']):T[]{
  let changed=false;
- const next=pictures.map(p=>{const value=fx?.[p.piece??-1]?.transform;if(JSON.stringify(p.transform)===JSON.stringify(value))return p;changed=true;const copy={...p};if(value)copy.transform=value;else delete copy.transform;return copy;});
+ const next=pictures.map(p=>{const value=p.layoutSource?.transform??fx?.[p.piece??-1]?.transform;if(JSON.stringify(p.transform)===JSON.stringify(value))return p;changed=true;const copy={...p};if(value)copy.transform=value;else delete copy.transform;return copy;});
  return changed?next:pictures;
 }
 

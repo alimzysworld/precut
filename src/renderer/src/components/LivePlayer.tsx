@@ -1,3 +1,5 @@
+import { hasSourceDiffusion, matchesLayoutSource } from '../../../shared/layout-source';
+import type { LayoutSourceTarget } from '../../../shared/schema';
 import { transformGLSL, paintTransform } from './transformGpu';
 import { layerMainGLSL, layerUniformsGLSL } from "../../../shared/layer-glsl";
 import { visualTransform } from './transformPreview';
@@ -89,19 +91,21 @@ function recipesArrived(ready: () => void) {
 }
 export const lookInputTimes = new WeakMap<string[], number>();
 export const lookBasics = new WeakMap<string[], BasicAdjust>();
-type BasicPreview = { saved?: { balances?: UniformTimeline["uniformBalances"]; correctionKey?: number; grade: Grade; pieceLooks?: UniformTimeline["uniformPieceLooks"] }; grade?: { target: Grade; piece?: number; clipLook?: import("../../../shared/schema").PieceLook; clipLooks?: Record<number,import("../../../shared/schema").PieceLook> }; mixer?: {target:Grade["mixer"];baseline:Grade["mixer"]}; intensity?: {target:number;baseline:number;clean:string[]}; target: BasicAdjust; baseline: BasicAdjust; inputAt?: number; changed?: () => void };
+type BasicPreview = { saved?: { balances?: UniformTimeline["uniformBalances"]; correctionKey?: number; grade: Grade; pieceLooks?: UniformTimeline["uniformPieceLooks"] }; grade?: { target: Grade; layoutSource?: LayoutSourceTarget; piece?: number; clipLook?: import("../../../shared/schema").PieceLook; clipLooks?: Record<number,import("../../../shared/schema").PieceLook> }; mixer?: {target:Grade["mixer"];baseline:Grade["mixer"]}; intensity?: {target:number;baseline:number;clean:string[]}; target: BasicAdjust; baseline: BasicAdjust; inputAt?: number; changed?: () => void };
 const basicPreviews = new WeakMap<DraftTimeline, BasicPreview>();
 /** AV2: the live grade one piece shows (its recipe's, the saved grade with its clip look and balance, or a draft
  * being dragged). One rule, read by this viewer's shader and by the Apple player's numbers. */
 function pieceLiveGrade(content: DraftPiece, recipe: LiveGrade | undefined, adjustment: BasicPreview | undefined) {
-  const rawLook = adjustment?.saved?.pieceLooks ? adjustment.saved.pieceLooks[content.lookPiece ?? content.piece ?? -1]
+  const rawLook = content.layoutSource?.look !== undefined ? content.layoutSource.look : adjustment?.saved?.pieceLooks ? adjustment.saved.pieceLooks[content.lookPiece ?? content.piece ?? -1]
     : content.liveLook !== undefined ? content.liveLook : recipe?.pieceLook;
   const balance=adjustment?.saved?.balances?.[content.clipId];
-  const pieceLook=balance ? {...rawLook,basic:balance.basic} : rawLook;
+  const pieceLook=balance ? {...rawLook,basic:content.layoutSource?.look?.basic ?? balance.basic} : rawLook;
   let live = recipe ? adjustment?.saved ? gradeForPiece(adjustment.saved.grade,pieceLook) : recipe.grade : undefined;
   const draftGrade = adjustment?.grade;
   if (recipe && draftGrade) {
-    if (draftGrade.piece === undefined) {
+    if (draftGrade.layoutSource) {
+      if (matchesLayoutSource(content,draftGrade.layoutSource)) live = gradeForPiece(draftGrade.target,draftGrade.clipLook);
+    } else if (draftGrade.piece === undefined) {
       live = gradeForPiece(draftGrade.target,pieceLook);
     } else if(content.piece!==undefined && draftGrade.clipLooks?.[content.piece]) live=gradeForPiece(draftGrade.target,draftGrade.clipLooks[content.piece]);
     else if (content.piece === draftGrade.piece) live = gradeForPiece(draftGrade.target,draftGrade.clipLook);
@@ -111,8 +115,10 @@ function pieceLiveGrade(content: DraftPiece, recipe: LiveGrade | undefined, adju
 /** AV2: the clip look that decides a piece's diffusion (shared by both players, as above). */
 function pieceDiffusionLook(content: DraftPiece, id: string | undefined, adjustment: BasicPreview | undefined) {
   const draft = adjustment?.grade;
+  if(draft?.layoutSource) return matchesLayoutSource(content,draft.layoutSource) ? draft.clipLook : content.liveLook;
   if(content.piece!==undefined && draft?.clipLooks?.[content.piece])return draft.clipLooks[content.piece];
   if (draft?.piece !== undefined && content.piece === draft.piece) return draft.clipLook;
+  if (content.layoutSource?.look !== undefined) return content.layoutSource.look;
   if (adjustment?.saved?.pieceLooks) return adjustment.saved.pieceLooks[content.lookPiece ?? content.piece ?? -1];
   return content.liveLook !== undefined ? content.liveLook : id ? gradeReady.get(id)?.pieceLook : undefined;
 }
@@ -130,9 +136,9 @@ export function setColourPreview(timeline: DraftTimeline, mixer: BasicPreview['m
   Object.assign(state,{mixer,intensity});basicPreviews.set(timeline,state);state.changed?.();
 }
 /** Full values, never post-LUT differences. This call only mutates renderer state. */
-export function setGradePreview(timeline: DraftTimeline, target?: Grade, piece?: number, clipLook?: import("../../../shared/schema").PieceLook, inputAt?: number, clipLooks?: Record<number,import("../../../shared/schema").PieceLook>) {
+export function setGradePreview(timeline: DraftTimeline, target?: Grade, piece?: number, clipLook?: import("../../../shared/schema").PieceLook, inputAt?: number, clipLooks?: Record<number,import("../../../shared/schema").PieceLook>, layoutSource?: LayoutSourceTarget) {
   const state = basicPreviews.get(timeline) ?? {target:normalizeBasic(),baseline:normalizeBasic()};
-  state.grade = target ? {target,piece,clipLook,clipLooks} : undefined;
+  state.grade = target ? {target,piece,clipLook,clipLooks,layoutSource} : undefined;
   state.inputAt = inputAt; basicPreviews.set(timeline,state); state.changed?.();
 }
 const lutCache = new Map<string, Promise<Lut>>();
@@ -299,7 +305,7 @@ export async function grabLookFrame(timeline: DraftTimeline, time: number, signa
   if (live && Math.abs(live.time - time) < .08) return live;
   const piece = pieceAt(timeline.pieces.filter(p => p.layer === 1), time)
     ?? pieceAt(timeline.pieces.filter(p => p.layer === 0), time);
-  if (!piece?.proxy) throw new Error("Seek to a piece to see its looks.");
+  if (!piece?.proxy) throw new Error("Seek to a piece to see its styles.");
   const video = document.createElement("video");
   video.muted = true; video.preload = "auto"; video.crossOrigin = "anonymous";
   try {
@@ -641,7 +647,7 @@ precision highp float; precision highp sampler3D;
 in vec2 uv; out vec4 color;
 uniform sampler2D picture; uniform sampler3D pieceLut;
 uniform bool bypassLook; uniform bool clipping; uniform float lutSize; uniform float opacity; uniform vec2 blurVector;
-uniform int pictureTurn;
+uniform int pictureTurn; uniform bool preparedPicture;
 uniform vec4 rect; uniform float sourceAspect; uniform float outputAspect; uniform bool fitted;
 ${layerUniformsGLSL}${transformGLSL}
 uniform float basicDeltaValues[10];
@@ -693,6 +699,7 @@ vec3 grade(vec3 rgb){
   return mixerPreview(basicPreview(graded,basicDeltaValues),mixerDeltaValues);
 }
 vec2 turned(vec2 p){
+  if(preparedPicture) return vec2(p.x,1.-p.y);
   if(pictureTurn==90) return vec2(p.y,1.-p.x);
   if(pictureTurn==180) return 1.-p;
   if(pictureTurn==270) return vec2(1.-p.y,p.x);
@@ -748,6 +755,7 @@ export class LiveCanvas {
   private composedHeight = 0;
   private buffer!: WebGLBuffer;
   private picture!: WebGLTexture;
+  private sourceScene?: { program: WebGLProgram; framebuffer: WebGLFramebuffer; texture: WebGLTexture; width: number; height: number };
   private scene?: { program: WebGLProgram; framebuffer: WebGLFramebuffer; texture: WebGLTexture; width: number; height: number };
   private textures = new Map<string, { texture: WebGLTexture; size: number }>();
   private waiting = new Set<string>();
@@ -871,9 +879,9 @@ export class LiveCanvas {
     return new Uint8ClampedArray(sample.bytes.buffer);
   }
   private activeLuts: string[] = [];
-  private sceneTarget(width: number,height: number) {
-    const gl=this.gl;
-    if (!this.scene) {
+  private sceneTarget(width: number,height: number,source=false) {
+    const gl=this.gl,key=source?'sourceScene':'scene';
+    if (!this[key]) {
       const program=gl.createProgram()!;
       for (const [kind,source] of [[gl.VERTEX_SHADER,VERTEX],[gl.FRAGMENT_SHADER,`#version 300 es
 precision highp float; in vec2 uv; out vec4 color; uniform sampler2D scene; uniform float opacity;
@@ -884,9 +892,9 @@ void main(){color=vec4(texture(scene,vec2(uv.x,1.-uv.y)).rgb,opacity);}`]] as co
       }
       gl.bindAttribLocation(program,0,'position');gl.linkProgram(program);
       if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error('Scene shader link failed');
-      this.scene={program,framebuffer:gl.createFramebuffer()!,texture:gl.createTexture()!,width:0,height:0};
+      this[key]={program,framebuffer:gl.createFramebuffer()!,texture:gl.createTexture()!,width:0,height:0};
     }
-    const scene=this.scene;
+    const scene=this[key]!;
     gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,scene.texture);
     const resized = scene.width !== width || scene.height !== height;
     if (resized) {
@@ -1012,7 +1020,8 @@ void main(){color=vec4(texture(scene,vec2(uv.x,1.-uv.y)).rgb,opacity);}`]] as co
     const gl = this.gl;
     if (bypassLook) texture = undefined;
     const diffusionLook = (content: DraftPiece, id = content.lut) => pieceDiffusionLook(content, id, adjustment);
-    const scopedDiffusion = !bypassLook && scopedDiffusionOf(pieces, pieces.map(p => p.lut), adjustment, texture);
+    const sourceDiffusion = !bypassLook && (hasSourceDiffusion(pieces) || !!(adjustment?.grade?.layoutSource && adjustment.grade.clipLook?.diffusion!==undefined));
+    const scopedDiffusion = !sourceDiffusion && !bypassLook && scopedDiffusionOf(pieces, pieces.map(p => p.lut), adjustment, texture);
     if (scopedDiffusion && texture) { width = texture.width; height = texture.height; }
     if (detailActive(texture?.detail) || texture?.maskOnly) { width = texture!.width; height = texture!.height; }
     if (this.canvas.width !== width || this.canvas.height !== height) { this.canvas.width = width; this.canvas.height = height; }
@@ -1077,7 +1086,7 @@ void main(){color=vec4(texture(scene,vec2(uv.x,1.-uv.y)).rgb,opacity);}`]] as co
       // Logical piece ids can cover several transcript spans and an overlay.
       // Scope per layer so dissolving neighbours never receive this clip's delta.
       gl.uniform1i(uniform("bypassLook"), bypassLook ? 1 : 0);
-      const scoped = !bypassLook && (previewPiece === undefined || content.piece === previewPiece);
+      const scoped = !bypassLook && (adjustment?.grade?.layoutSource ? matchesLayoutSource(content,adjustment.grade.layoutSource) : previewPiece === undefined || content.piece === previewPiece);
       const baked = previewPiece === undefined || scoped && lookBasics.has(this.activeLuts) ? this.activeBasic : adjustment?.baseline ?? this.activeBasic;
       gl.uniform1fv(uniform("basicDeltaValues[0]"), basicDelta(scoped ? adjustment?.target ?? baked : baked, baked));
       const id = plan.id;
@@ -1124,6 +1133,7 @@ void main(){color=vec4(texture(scene,vec2(uv.x,1.-uv.y)).rgb,opacity);}`]] as co
       gl.uniform2f(uniform("blurVector"), Math.cos(blur.angle) * blur.amount, Math.sin(blur.angle) * blur.amount * width / height);
       const rotation = pictureTurn(content);
       gl.uniform1i(uniform("pictureTurn"), rotation.turn);
+      gl.uniform1i(uniform("preparedPicture"),0);
       const aspect = rotation.turn % 180 ? 1 / plan.aspect : plan.aspect;
       let rect = frameAtTime(content, time);
       // A damaged index can lack source dimensions. Empty keys request a
@@ -1167,6 +1177,19 @@ void main(){color=vec4(texture(scene,vec2(uv.x,1.-uv.y)).rgb,opacity);}`]] as co
         gl.uniform4f(uniform('rect'),rect?.x??0,rect?.y??0,rect?.w??1,rect?.h??1);gl.uniform1i(uniform('fitted'),rect?0:1);gl.uniform1i(uniform('layoutCircle'),visual.circle?1:0);gl.uniform1f(uniform('layoutRadius'),visual.radius*width/(layout.layoutReferenceWidth??width));gl.uniform1f(uniform('opacity'),opacity);
         gl.viewport(region?Math.round(width*region.x):0,region?height-Math.round(height*region.y)-Math.round(height*region.h):0,region?Math.round(width*region.w):width,region?Math.round(height*region.h):height);
       }
+      // Reuse the normal detail pass on this framed source before its transform and layout mask.
+      const diffusion = sourceDiffusion ? pieceDiffusionLook(content,id,adjustment)?.diffusion ?? texture?.detail?.diffusion ?? 0 : 0;
+      if(diffusion){
+        const destination=gl.getParameter(gl.FRAMEBUFFER_BINDING),rw=region?Math.round(width*region.w):width,rh=region?Math.round(height*region.h):height;
+        const source=this.sceneTarget(Math.max(1,rw),Math.max(1,rh),true);
+        gl.viewport(0,0,Math.max(1,rw),Math.max(1,rh));gl.uniform1i(uniform('layoutCircle'),0);gl.uniform1f(uniform('layoutRadius'),0);gl.uniform1f(uniform('opacity'),1);
+        gl.drawArrays(gl.TRIANGLES,0,6);
+        const diffused=(this.detailPass??=new DetailPass(gl)).draw(source.texture,Math.max(1,rw),Math.max(1,rh),{...NO_DETAIL,diffusion});
+        gl.bindFramebuffer(gl.FRAMEBUFFER,destination);gl.useProgram(this.program);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,diffused);
+        gl.uniform1i(uniform('preparedPicture'),1);gl.uniform1i(uniform('bypassLook'),1);gl.uniform1i(uniform('uniformGrade'),0);gl.uniform1i(uniform('fitted'),0);gl.uniform4f(uniform('rect'),0,0,1,1);gl.uniform1f(uniform('pictureExposure'),1);gl.uniform2f(uniform('blurVector'),0,0);
+        gl.uniform1i(uniform('layoutCircle'),visual.circle?1:0);gl.uniform1f(uniform('layoutRadius'),visual.radius*width/(layout.layoutReferenceWidth??width));gl.uniform1f(uniform('opacity'),opacity);
+        gl.viewport(region?Math.round(width*region.x):0,region?height-Math.round(height*region.y)-rh:0,rw,rh);
+      }
       paintTransform(gl,uniform,visualTransform(content),region ? region.w*width/(region.h*height) : width/height);
       if (opacity < 1 || visual.circle || visual.radius>0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); }
       gl.drawArrays(gl.TRIANGLES, 0, 6); this.pictureDrawn = true;
@@ -1192,7 +1215,7 @@ void main(){color=vec4(texture(scene,vec2(uv.x,1.-uv.y)).rgb,opacity);}`]] as co
     if (whole && this.pictureDrawn) this.wholeAt = Date.now();
     gl.viewport(0,0,width,height);
     if (finishing && texture) {
-      const globalDetail = scopedDiffusion && texture.detail ? {...texture.detail,diffusion:0} : texture.detail;
+      const globalDetail = (scopedDiffusion || sourceDiffusion) && texture.detail ? {...texture.detail,diffusion:0} : texture.detail;
       const detailed = detailActive(globalDetail) || texture.maskOnly
         ? (this.detailPass ??= new DetailPass(gl)).draw(this.composed, width, height, globalDetail ?? null, texture.maskOnly) : this.composed;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.useProgram(this.finishProgram);
@@ -1216,7 +1239,7 @@ void main(){color=vec4(texture(scene,vec2(uv.x,1.-uv.y)).rgb,opacity);}`]] as co
     // Copy synchronously before another look draws into the shared GL canvas.
     const tile = document.createElement("canvas"); tile.width = width; tile.height = height;
     const context = tile.getContext("2d");
-    if (!context) throw new Error("Couldn't copy the look preview.");
+    if (!context) throw new Error("Couldn't copy the style preview.");
     context.drawImage(this.canvas, 0, 0);
     return tile.toDataURL("image/png");
   }
@@ -1234,7 +1257,7 @@ void main(){color=vec4(texture(scene,vec2(uv.x,1.-uv.y)).rgb,opacity);}`]] as co
     this.surfaces.forEach(surface => { if (surface.texture !== this.picture) gl.deleteTexture(surface.texture); }); this.surfaces.clear(); this.held.clear();
     this.layoutBackdrop?.dispose();
     this.detailPass?.dispose();
-    if(this.scene){gl.deleteTexture(this.scene.texture);gl.deleteFramebuffer(this.scene.framebuffer);gl.deleteProgram(this.scene.program);}
+    for(const scene of [this.scene,this.sourceScene])if(scene){gl.deleteTexture(scene.texture);gl.deleteFramebuffer(scene.framebuffer);gl.deleteProgram(scene.program);}
     gl.deleteTexture(this.picture); gl.deleteTexture(this.composed); gl.deleteFramebuffer(this.framebuffer); gl.deleteProgram(this.finishProgram); this.grainPlate?.dispose(); gl.deleteBuffer(this.buffer); gl.deleteProgram(this.program);
     if (releaseContext) gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
@@ -1407,7 +1430,8 @@ export const LivePlayer = forwardRef<StageHandle, Props>(function LivePlayer({ t
   // The viewer's own box, found from the canvas (no extra ref on the root element).
   const appleRoot = () => (canvas.current?.closest?.("[data-live-player]") as HTMLElement | null) ?? null;
   // AV2: the Look plays natively, so it no longer decides.
-  const appleDecision = applePlayerDecision(timeline, { appleEnabled });
+  const editingSource = !!basicPreviews.get(sourceTimeline)?.grade?.layoutSource;
+  const appleDecision = editingSource ? {player:'chrome' as const,reason:'Standard player while adjusting a layout source',appleEnabled} : applePlayerDecision(timeline, { appleEnabled });
   // AV2: the Settings switch reaches this already open viewer, on and off, with no reopen: Settings says so the moment
   // it saves, and a change made elsewhere (MCP set_settings) is read when the window comes back to the front.
   useEffect(() => {

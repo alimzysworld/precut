@@ -141,7 +141,7 @@ const PRECUT_STEPS: Record<string, string> = {
   precut_context: "Read the screen", read_edit: "Read the edit", read_transcript: "Read the transcript", read_captions: "Read the captions", list_takes: "Looked at the takes",
   look_at: "Looked at the picture", search_footage: "Searched the footage", find_words: "Found the words", list_clips: "Looked through the clips", get_clip: "Read a clip",
   list_cuts: "Looked through the edits", list_shoots: "Looked through the shoots", list_versions: "Read the versions", batch_edit: "Changed the edit", undo: "Undid a change", redo: "Redid a change",
-  list_graphic_templates: "Looked through the graphics", preview_graphic: "Previewed a graphic", add_graphic: "Added a graphic", add_card: "Added a card", export_cut: "Exported the edit", open_version: "Opened a version",
+  list_graphic_templates: "Looked through the graphics", preview_graphic: "Previewed a graphic", add_graphic: "Added a graphic", add_text: "Added text", update_text: "Updated text", add_card: "Added a card", export_cut: "Exported the edit", open_version: "Opened a version",
 };
 /** One quiet line for a tool call: what Claude did, in the past tense. */
 export function stepLabel(name: string, input: Record<string, unknown> = {}): string {

@@ -123,7 +123,7 @@ export function VideoChoices({ value, onChange, disabled }: { value: ExportTarge
     <label data-video-choice="mp4" className={row(value.includes("mp4"))}>
       <Checkbox aria-label="The finished video" checked={value.includes("mp4")} onChange={() => toggle("mp4")} className={`size-4 accent-accent ${FOCUS}`} />
       <Export size={28} className="text-muted" />
-      <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">The finished video</span><span className="text-micro text-muted">Captions, look and sound done, ready to post</span></span>
+      <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">The finished video</span><span className="text-micro text-muted">Captions, colour and sound done, ready to post</span></span>
     </label>
     <p className="m-0 px-1 pt-3 text-micro text-muted">Also open in</p>
     {editors.map(editor => {
@@ -144,7 +144,7 @@ import { SampleLookPicker, prepareSetupLooks } from "./finish/SampleLookPicker";
 
 // ---- ONB2: the first run (briefs/ONB2-first-run.md, approved prototype docs/plans/onboarding/prototype.html).
 // Welcome, AI (optional), terminal, music, where you post, editors, look. Continue is never blocked; Skip skips one step.
-const STEP_NAMES: Record<SetupStep, string> = { welcome: "Welcome", ai: "Your AI", terminal: "Terminal", music: "Music", post: "Where you post", editors: "Your editors", look: "Your look" };
+const STEP_NAMES: Record<SetupStep, string> = { welcome: "Welcome", ai: "Your AI", terminal: "Terminal", music: "Music", post: "Where you post", editors: "Your editors", look: "Your colour" };
 type Phase = "waiting" | "checking" | "ready";
 type EngineRow = Awaited<ReturnType<ReturnType<typeof getApi>["listEngines"]>>[number];
 
@@ -303,8 +303,8 @@ export default function Setup({ checks, refresh, onContinue }: SetupProps) {
           : id === "terminal" ? <TerminalSetupStep setups={terminal} busy={settingUp} onSetUp={setUp} />
           : id === "music" ? <MusicStep folder={musicFolder} onFolder={setMusicFolder} starter={starter} onStarter={async on => { setStarter(previous => previous ? { ...previous, on } : previous); await safely(() => getApi().setStarterMusic ? getApi().setStarterMusic!(on) : Promise.resolve()); }} />
           : <>
-            <header><h1 id="setup-title" className="m-0 font-display text-[26px] font-bold leading-tight tracking-tight">{{ post: "Where do you post?", editors: "How do you want your videos?", look: "Pick your look" }[id]}</h1>
-              <p className="m-0 mt-2 max-w-[52ch] text-[16px] text-muted">{{ post: "Choose all that apply. Your main place sets the caption safe area.", editors: "precut makes the finished video for you. If you also like to finish in an editor, it can open the edit there too.", look: "Choose how your edits look. Change it any time, per edit." }[id]}</p></header>
+            <header><h1 id="setup-title" className="m-0 font-display text-[26px] font-bold leading-tight tracking-tight">{{ post: "Where do you post?", editors: "How do you want your videos?", look: "Pick your colour style" }[id]}</h1>
+              <p className="m-0 mt-2 max-w-[52ch] text-[16px] text-muted">{{ post: "Choose all that apply. Your main place sets the caption safe area.", editors: "precut makes the finished video for you. If you also like to finish in an editor, it can open the edit there too.", look: "Choose the colour style for your edits. Change it any time, per edit." }[id]}</p></header>
             {id === "post" ? <PostPlaces value={places} onChange={setPlaces} disabled={busy} />
               : id === "editors" ? <VideoChoices value={targets} onChange={setTargets} disabled={busy} />
               : <SampleLookPicker value={choice} disabled={busy} onChoose={async value => { setChoice(value); return true; }} />}
@@ -344,7 +344,7 @@ export function Welcome() {
     <div className="grid w-full gap-3 text-left sm:grid-cols-2">
       <div data-welcome="local" className="flex flex-col gap-2 rounded-2xl bg-surface px-[18px] py-4">
         <span className="font-mono text-[11px] font-semibold uppercase text-good">On this Mac, free</span>
-        <ul className="m-0 flex list-none flex-col gap-1 p-0 text-small text-muted"><li>Reads every clip, previews and stills</li><li>Transcribes what you said</li><li>Captions, Look, sound, editing, export</li></ul>
+        <ul className="m-0 flex list-none flex-col gap-1 p-0 text-small text-muted"><li>Reads every clip, previews and stills</li><li>Transcribes what you said</li><li>Captions, colour, sound, editing, export</li></ul>
         <small className="text-micro text-muted/80">Your video and audio never leave the Mac.</small>
       </div>
       <div data-welcome="ai" className="flex flex-col gap-2 rounded-2xl bg-surface px-[18px] py-4">

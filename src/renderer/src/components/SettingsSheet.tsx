@@ -22,7 +22,7 @@ export const sections = [
   { id: "general", label: "General", icon: Gear },
   { id: "playback", label: "Playback", icon: Play },
   { id: "captions", label: "Captions", icon: Captions },
-  { id: "look-sound", label: "Look and sound", icon: Look },
+  { id: "look-sound", label: "Colour and sound", icon: Look },
   { id: "vocabulary", label: "Words to spell right", icon: Text },
   { id: "output", label: "Export", icon: Export },
   { id: "skills", label: "Skills", icon: Note },

@@ -111,7 +111,7 @@ export type EditShortcutActions = {
 export function editShortcuts(actions: EditShortcutActions, fps = 25): Shortcut[] {
   const item = (id: string, keys: string[], label: string, handler: Shortcut["handler"], repeat = false): Shortcut => ({ id, keys, label, scope: "precuts", handler, repeat });
   return [
-    ...(actions.bypassLook ? [item("bypass-look", ["Shift+d"], "Toggle look bypass", actions.bypassLook)] : []),
+    ...(actions.bypassLook ? [item("bypass-look", ["Shift+d"], "Toggle colour bypass", actions.bypassLook)] : []),
     item("play", ["Space"], "Play or pause", actions.toggle),
     // VO7-14: J and L repeat (held, with K held, they creep); the shuttle ignores a held key otherwise.
     item("reverse", ["j"], "Play backward, again for 2x, 4x or 8x. Hold K for slow motion", event => actions.shuttle(-1, event), true),
@@ -220,7 +220,7 @@ export const EDIT_PANELS = [
   // Voiceover (camera speech and voiceover in one document), and the keys follow the rail's order.
   { id: "script", label: "Script", key: "1" },
   { id: "captions", label: "Captions", key: "2" },
-  { id: "look", label: "Look", key: "3" },
+  { id: "look", label: "Colour", key: "3" },
   { id: "sound", label: "Sound", key: "4" },
   { id: "pace", label: "Pace", key: "5" },
   { id: "clips", label: "Clips", key: "6" },

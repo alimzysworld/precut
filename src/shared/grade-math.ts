@@ -89,7 +89,7 @@ export function gradeForPiece(grade: LookGrade, value?: PieceLook | null): LookG
     mixer: look.mixer ? { ...grade.mixer, ...look.mixer } : grade.mixer };
 }
 export function gradeForLook(input: Grade["input"], preference: LookPreference): LookGrade {
-  if (!isLookPreset(preference.preset)) throw new Error("Choose a look from the gallery.");
+  if (!isLookPreset(preference.preset)) throw new Error("Choose a style from the gallery.");
   return { ...neutralGrade(input), preset: preference.preset, intensity: lookIntensity(preference.intensity), ...(preference.basic ? { basic: normalizeBasic(preference.basic) } : {}) };
 }
 

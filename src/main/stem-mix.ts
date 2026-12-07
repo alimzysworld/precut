@@ -63,7 +63,11 @@ export async function musicStems(root: string, file: string, wait = true, span?:
       const duration=span ? await sourceAudioDuration(file) : undefined;
       if(span && duration! <= span.s)return;
       const selected=span ? {...span,e:Math.min(span.e,duration!)} : undefined;
-      const result = await separate(file,selected);
+      // Music from outside a shoot or the music library cannot be separated (stems.ts sourceRoot). The edit still
+      // exports with plain ducking; separation is an improvement, never a reason the export fails.
+      let result: Awaited<ReturnType<typeof separate>>;
+      try { result = await separate(file,selected); }
+      catch (error) { if (/Choose sound from a shoot or your music library/.test(String((error as Error)?.message))) return; throw error; }
       if (result.status !== 'ready') return;
       const files = {} as MusicStems;
       for (const name of STEM_NAMES) files[name] = await publish(root,result[name],result.key,name);

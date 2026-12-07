@@ -13,7 +13,7 @@ import { ChevronLeft, ChevronRight, Plus, Image, Delete } from "../icons";
 import { Button, FOCUS, InlineError, NumberField, SectionHeader, Row, Tile, Slider } from "../ui";
 import { PiecePanel } from "./PiecePanel";
 import { takeThumbnail } from "../footage/thumbnail";
-import { AddGraphic, GraphicDesign, graphicName } from "./GraphicControls";
+import { AddGraphic, AddText, GraphicDesign, PlainTextDesign, graphicName } from "./GraphicControls";
 import type { MotionSource } from "./MotionControls";
 import { LAYOUTS, migrateLayouts } from "../../../../shared/layout-presets";
 
@@ -166,7 +166,8 @@ export function AddMore({ shoot, version, timeline, time = 0, busy, onEdit, sele
       {onBrowse ? <div data-browse-footage className="space-y-1.5"><Row className="gap-2"><SectionHeader as="h3" className="font-semibold">From this shoot</SectionHeader><span className="text-[11px] text-muted">Recently added, matches and search</span></Row><Button variant="primary" onClick={onBrowse}>Browse footage</Button></div> : null}
       <Row className="gap-2"><SectionHeader as="h3" className="font-semibold">On this edit</SectionHeader><Button variant="primary" disabled={!session || locked} onClick={() => session && void run(async () => addOverlayFiles(session, await getApi().pickOverlayFiles(), time))}><Plus size={13} />Add files</Button></Row>
       {onEdit ? <>
-        <Button disabled={!!locked || !version.lengthS} onClick={() => setAddingText(true)}><Plus size={13} />Add text</Button>
+        <AddText duration={version.lengthS} titles={version.titles} busy={!!locked} onEdit={change => run(() => Promise.resolve(onEdit(change)))} />
+        <Button disabled={!!locked || !version.lengthS} onClick={() => setAddingText(true)}><Plus size={13} />Add name and title</Button>
         <AddGraphic time={time} duration={version.lengthS} titles={version.titles} busy={!!locked} onEdit={change => run(() => Promise.resolve(onEdit(change)))} />
         {addingText ? <LowerThirdEditor time={time} duration={version.lengthS} busy={!!locked} onEdit={change => run(() => Promise.resolve(onEdit(change)))} onClose={() => setAddingText(false)} /> : null}
         {(version.lowerThirds ?? []).map(item => <LowerThirdEditor key={`${item.id}:${version.version}`} item={item} time={time} duration={version.lengthS} busy={!!locked} onEdit={change => run(() => Promise.resolve(onEdit(change)))} />)}
@@ -193,14 +194,18 @@ export function AddMore({ shoot, version, timeline, time = 0, busy, onEdit, sele
 }
 
 export function OverlaySettings({ item, duration, busy, onEdit, onPreview, motion }: { onPreview?: (item: OverlayItem) => void; item: OverlayItem & { url: string }; duration: number; busy: boolean; onEdit: (edit: CutEdit) => unknown; motion?: MotionSource | null }) {
+  const plainText = item.graphic?.template === "plain-text";
   const [draft, setDraft] = useState(item), saved = useRef(item), latest = useRef(item);
+  const textValid = useRef(true);
   // TASTE1: the times show to 2 decimals (the stored value stays exact); what he types shows as typed until he leaves the field.
   const [typed, setTyped] = useState<{ s?: string; e?: string }>({});
-  useEffect(() => { saved.current = item; latest.current = item; setDraft(item); }, [item]);
+  useEffect(() => { saved.current = item; latest.current = item; textValid.current = true; setDraft(item); }, [item]);
   function change(patch: Partial<OverlayItem>) { latest.current = { ...latest.current, ...patch }; setDraft(latest.current); onPreview?.(latest.current); }
   function commit(patch: Partial<OverlayItem>) {
-    if (busy) return;
-    const changed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => value !== saved.current[key as keyof OverlayItem]));
+    if (busy || (plainText && !textValid.current)) return;
+    const combined = { ...(plainText ? { graphic: latest.current.graphic } : {}), ...patch };
+    const changed = Object.fromEntries(Object.entries(combined).filter(([key, value]) => key === 'graphic'
+      ? JSON.stringify(value) !== JSON.stringify(saved.current.graphic) : value !== saved.current[key as keyof OverlayItem]));
     if (!Object.keys(changed).length) return;
     saved.current = { ...saved.current, ...changed }; change(changed);
     void Promise.resolve(onEdit({ kind: "overlay", op: "update", id: item.id, patch: changed })).then(ok => {
@@ -208,14 +213,15 @@ export function OverlaySettings({ item, duration, busy, onEdit, onPreview, motio
     });
   }
   const field = `w-full min-w-0 rounded-lg bg-ink/[0.06] px-2 py-1.5 text-[12px] text-ink ${FOCUS}`;
-  return <fieldset disabled={busy} className="space-y-3 disabled:opacity-50"><legend className="sr-only">Overlay settings</legend>
+  return <fieldset disabled={busy} onBlur={event => { if (plainText && (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget))) commit({}); }} className="space-y-3 disabled:opacity-50"><legend className="sr-only">Overlay settings</legend>
     <div className="flex items-center gap-2.5"><img src={item.url} alt="" className="h-[42px] w-16 rounded-md object-contain" /><span className="min-w-0 truncate font-semibold">{item.graphic ? graphicName(item) : overlayName(item.file)}</span></div>
+    {plainText ? <PlainTextDesign key={item.id} item={item} busy={busy} onCommit={commit} onPreview={graphic => { textValid.current = !!graphic; if (graphic) change({ graphic }); }} /> : null}
     <div className="grid grid-cols-[72px_1fr] items-center gap-2.5"><span className="text-right text-[12px] text-muted">Position</span><div className="flex flex-wrap gap-1">{([['Top', .5, .2], ['Centre', .5, .5], ['Bottom', .5, .8], ['Corner', .8, .2]] as const).map(([label, x, y]) => <Tile key={label} type="button" aria-pressed={draft.x === x && draft.y === y} onClick={() => commit({ x, y })} className={`rounded-lg px-2 py-1 text-[11px] ${draft.x === x && draft.y === y ? "bg-accent/15 text-accent" : "bg-ink/[0.06]"} ${FOCUS}`}>{label}</Tile>)}</div></div>
 
-    {(item.graphic ? ['enter', 'exit'] as const : ['corner', 'enter', 'exit', 'sound'] as const).map(key => <label key={key} className="grid grid-cols-[72px_1fr] items-center gap-2.5"><span className="text-right text-[12px] text-muted">{key === 'corner' ? 'Corners' : key[0].toUpperCase() + key.slice(1)}</span><select aria-label={key === 'corner' ? 'Corners' : key[0].toUpperCase() + key.slice(1)} value={draft[key] ?? 'none'} onChange={event => commit({ [key]: key === 'sound' && event.target.value === 'none' ? null : event.target.value })} className={field}>{(key === 'corner' ? ['square', 'round'] : key === 'enter' ? ['pop', 'slide-up', 'fade', 'none'] : key === 'exit' ? ['pop', 'fade', 'none'] : ['none', 'pop', 'whoosh', 'hit', 'riser']).map(value => <option key={value} value={value}>{value === 'slide-up' ? 'Slide up' : value[0].toUpperCase() + value.slice(1)}</option>)}</select></label>)}
+    {(plainText ? [] : item.graphic ? ['enter', 'exit'] as const : ['corner', 'enter', 'exit', 'sound'] as const).map(key => <label key={key} className="grid grid-cols-[72px_1fr] items-center gap-2.5"><span className="text-right text-[12px] text-muted">{key === 'corner' ? 'Corners' : key[0].toUpperCase() + key.slice(1)}</span><select aria-label={key === 'corner' ? 'Corners' : key[0].toUpperCase() + key.slice(1)} value={draft[key] ?? 'none'} onChange={event => commit({ [key]: key === 'sound' && event.target.value === 'none' ? null : event.target.value })} className={field}>{(key === 'corner' ? ['square', 'round'] : key === 'enter' ? ['pop', 'slide-up', 'fade', 'none'] : key === 'exit' ? ['pop', 'fade', 'none'] : ['none', 'pop', 'whoosh', 'hit', 'riser']).map(value => <option key={value} value={value}>{value === 'slide-up' ? 'Slide up' : value[0].toUpperCase() + value.slice(1)}</option>)}</select></label>)}
     <div className="grid grid-cols-2 gap-2">{(['s', 'e'] as const).map(key => <label key={key} className="space-y-1 text-[11px] text-muted"><span>{key === 's' ? 'Start (seconds)' : 'End (seconds)'}</span><NumberField aria-label={key === 's' ? 'Overlay start' : 'Overlay end'} min={key === 's' ? 0 : (Number.isFinite(draft.s) ? draft.s : item.s) + .04} max={key === 's' ? (Number.isFinite(draft.e) ? draft.e : item.e) - .04 : duration} step={.04} value={typed[key] ?? (Number.isFinite(draft[key]) ? String(Math.round(draft[key] * 100) / 100) : "")} onChange={event => { setTyped(was => ({ ...was, [key]: event.target.value })); change({ [key]: event.target.value === '' ? NaN : Number(event.target.value) }); }} onBlur={() => { setTyped(was => ({ ...was, [key]: undefined })); const value = latest.current[key]; if (Number.isFinite(value) && value >= 0 && (key === 's' ? value < latest.current.e : value > latest.current.s) && value <= duration) commit({ [key]: value }); else { latest.current = saved.current; setDraft(saved.current); } }} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} className={field} /></label>)}</div>
     <Slider label="Size" min={5} max={100} step={1} unit="%" defaultValue={70} value={Math.round(draft.w * 100)} onChange={value => change({ w: value / 100 })} onRelease={value => commit({ w: value / 100 })} />
-    {item.graphic ? <GraphicDesign key={item.id + ':' + (item.graphic.html.length + item.graphic.css.length)} item={item} busy={busy} onEdit={onEdit} motion={motion} onPreview={graphic => change({ graphic })} /> : null}
+    {item.graphic && !plainText ? <GraphicDesign key={item.id + ':' + (item.graphic.html.length + item.graphic.css.length)} item={item} busy={busy} onEdit={onEdit} motion={motion} onPreview={graphic => change({ graphic })} /> : null}
     <p className="text-[11px] text-muted">Drag it on the video to move it; drag its ends on the timeline to retime.</p>
     <Button aria-label="Remove overlay" onClick={() => void onEdit({ kind: 'overlay', op: 'remove', id: item.id })}><Delete size={13} />Remove overlay</Button>
   </fieldset>;

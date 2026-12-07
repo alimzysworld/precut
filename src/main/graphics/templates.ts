@@ -9,6 +9,7 @@ import { changeLook, clampLook, type Look, type LookChange } from "../../shared/
 // count). Everything is a function of time, so a frame is the same live, scrubbed and exported.
 export interface GraphicTheme { font: string; accent: string; ink: string; tone?: "dark" | "light" }
 export const DEFAULT_THEME: GraphicTheme = { font: "Outfit", accent: "#5b8cff", ink: "#ffffff", tone: "dark" };
+export const PLAIN_TEXT_PLACEMENT = { x: 0.5, y: 0.22, w: 0.84 };
 
 export interface TemplateParam { name: string; label: string; type: "text" | "number" | "list" | "data" | "choice" | "image"; default: unknown; options?: string[] }
 export interface TemplateInfo {
@@ -148,6 +149,24 @@ const TEMPLATES: Template[] = [
       return { html: wrap("words-reveal", p, `<p class="c">${words.map((w, i) => `<span class="${w.accent ? "a" : ""}" style="--i:${i}">${esc(w.text)}</span>`).join(" ")}</p>`),
         css: `${base(theme, d)}.c{position:absolute;inset:0;margin:0;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:0 .28em;padding:0 6%;text-align:center;font-weight:800;font-size:${Math.round(fs)}px;line-height:1.14;letter-spacing:-.015em;color:var(--ink);text-shadow:0 2px 18px rgba(0,0,0,.28)}`
           + `.c span{display:inline-block;animation:rise .55s var(--ease) calc(.12s + var(--i)*${fmt(step)}s) both}.c .a{color:var(--accent)}` };
+    },
+  },
+  {
+    id: "plain-text", name: "Plain text", kind: "text", about: "Your own words on the video, held still for as long as you want.",
+    frame: "overlay", widthPx: 1000, heightPx: 480, durationS: 5,
+    params: [{ name: "text", label: "Text", type: "text", default: "Your text" }, { name: "look", label: "Look", type: "choice", default: "plain", options: ["plain", "box", "dark"] }],
+    build(p, theme, d) {
+      const text = typeof p.text === "string" ? p.text.slice(0, 140) : "Your text", look = pick(p, "look", ["plain", "box", "dark"], "plain");
+      if (!text.trim()) throw new Error("Enter some text to put on the video.");
+      return { html: wrap("plain-text", { text, look }, `<div class="c"><p><span>${esc(text)}</span></p></div>`),
+        css: `${base(theme, d, false)}.root{animation:none}.c{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:30px 50px;text-align:center}`
+          + `p{margin:0;max-width:100%;font-size:72px;font-weight:800;line-height:1.5;text-wrap:balance;overflow-wrap:anywhere;white-space:pre-wrap;color:${look === "box" ? "#000000" : "#ffffff"}}`
+          + `span{${look === "plain" ? "text-shadow:0 3px 12px rgba(0,0,0,.65)" : `background:${look === "box" ? "#ffffff" : "rgba(0,0,0,.65)"};border-radius:.18em;padding:.08em .22em;-webkit-box-decoration-break:clone;box-decoration-break:clone`}}`,
+        // Measure the actual wrapped lines, including balanced wrapping and box padding. The same fit runs in
+        // the vet, poster, player and export; a font loading after the first layout gets measured again.
+        js: `function render(t,el){var p=el.querySelector('p');void p.offsetHeight;var font=document.fonts.status;if(p.dataset.fitted===font)return;
+for(var fs=72;fs>=1;fs--){p.style.fontSize=fs+'px';if(p.offsetHeight<=420&&p.scrollWidth<=900){p.dataset.fitted=font;return;}}
+throw new Error("That text cannot fit on the video. Shorten it and try again.");}` };
     },
   },
   {
@@ -432,7 +451,7 @@ export function buildFromTemplate(id: string, params: Record<string, unknown> = 
   // LOOK1: a scene's look rides along the same way (graphicSource puts it in params.look); options.look null = none.
   const { motion: carried, look: carriedLook, ...look } = params ?? {};
   const sceneLook = template.kind === "scene" ? (options.look === null ? null : options.look ?? (carriedLook ? clampLook(carriedLook) : null)) : null;
-  const built = template.build(look, resolved, durationS, options.motion ?? carried, sceneLook);
+  const built = template.build(template.kind === "scene" ? look : { ...look, ...(carriedLook !== undefined ? { look: carriedLook } : {}) }, resolved, durationS, options.motion ?? carried, sceneLook);
   // The look rides along in the html so the starter can be rebuilt to a new length without losing it.
   built.html = built.html.replace(/data-gfx-params="/, `data-gfx-theme="${esc(JSON.stringify(resolved))}" ${built.motion ? `data-gfx-motion="${esc(JSON.stringify(built.motion))}" ` : ""}data-gfx-params="`);
   const graphic: MotionGraphic = { html: built.html, css: built.css, widthPx: built.size?.widthPx ?? template.widthPx, heightPx: built.size?.heightPx ?? template.heightPx, durationS, frame: template.frame, template: template.id };

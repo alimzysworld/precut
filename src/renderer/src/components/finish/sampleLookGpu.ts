@@ -4,10 +4,10 @@ import { lookParameters, neutralGrade } from "../../../../shared/grade-math";
 /** Setup uses the export evaluator, with one shared canvas and no encoders on slider motion. */
 export function sampleLookGpu(canvas: HTMLCanvasElement, photo: HTMLImageElement) {
   const gl = canvas.getContext("webgl2", { alpha: false, preserveDrawingBuffer: true });
-  if (!gl) throw Error("Couldn't show the looks. Reopen this step to try again.");
+  if (!gl) throw Error("Couldn't show the styles. Reopen this step to try again.");
   const compile = (kind: number, source: string) => {
     const shader = gl.createShader(kind)!; gl.shaderSource(shader, source); gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) { const message = gl.getShaderInfoLog(shader); gl.deleteShader(shader); throw Error(message ?? "Couldn't draw this look."); }
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) { const message = gl.getShaderInfoLog(shader); gl.deleteShader(shader); throw Error(message ?? "Couldn't draw this style."); }
     return shader;
   };
   const vertex = compile(gl.VERTEX_SHADER, `#version 300 es
@@ -20,7 +20,7 @@ export function sampleLookGpu(canvas: HTMLCanvasElement, photo: HTMLImageElement
     void main(){vec3 c=texture(photo,(uv-.5)*crop+.5).rgb;
       colour=vec4(lookScalar(c.r,c.g,c.b,0.,look),lookScalar(c.r,c.g,c.b,1.,look),lookScalar(c.r,c.g,c.b,2.,look),1.);}`);
   const program = gl.createProgram()!; gl.attachShader(program, vertex); gl.attachShader(program, fragment); gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error("Couldn't draw this look.");
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error("Couldn't draw this style.");
   gl.useProgram(program);
   const buffer = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]), gl.STATIC_DRAW);

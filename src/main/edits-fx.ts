@@ -4,6 +4,7 @@ import { pieceName } from "../shared/clip-name";
 import { validTransform } from '../shared/clip-transform';
 import { lockAt, lockChoice, lockRect, sanitizeLock, shownFrame, type PieceLock, type TrackFile } from '../shared/pin-keys';
 import { lockTrackFor } from './tracking/lock-tracks';
+import { joinFacePair } from './join-faces';
 import * as fs from "node:fs/promises";
 import { remapLayoutRanges, sourceStart as layoutSourceStart, type LayoutSourceAdvance } from '../shared/layout-presets';
 import { prepareLookSave } from "./look-saves";
@@ -236,7 +237,7 @@ export function fxPictures(pictures: DraftPiece[], cuts: CutItem[], fps: number,
         const local = source - p.inS, planned = match.framing.planned(local) ?? base, from = match.from;
         const u = match.framing.duration ? Math.max(0, Math.min(1, local / match.framing.duration)) : 0, ease = u * u * (3 - 2 * u);
         base = { t: base.t, x: from.x + (planned.x - from.x) * ease, y: from.y + (planned.y - from.y) * ease, w: from.w + (planned.w - from.w) * ease, h: from.h + (planned.h - from.h) * ease };
-        base = craftAbout(base, craftFace(cuts[i], source), zoom);
+        base = craftAbout(base, craftFace(cuts[i], source, match.faces), zoom);
       } else if (punched) base = craftRect(base, cuts[i], source, zoom);
       if (moving && craft?.motions) base = zoomAbout(base, cuts[i], source, motionScale(craft.motions, i, t, fps));   // PRO3b
       let amount = 0, whip = false, direction = 0;
@@ -253,12 +254,15 @@ export function fxPictures(pictures: DraftPiece[], cuts: CutItem[], fps: number,
     return { ...p, startS: start, endS: end, timeMap: item.timeMap, frame: unchanged ? p.frame : p.frame || effect || crafted || composed || locked ? frame : null, ...(effect ? { blur } : {}), ...(opacity ? { opacity } : {}), ...(item.exposure ? { exposure: item.exposure } : {}) };
   }
   /** FACE1: the matched rect moved so the incoming face sits where the outgoing face is on the last frame before the cut,
-   * measured on that frame's final rect (its punch included). Only for the cuts matchComposes picks. */
+   * measured on that frame's final rect (its punch included). Only for the cuts matchComposes picks. FACE1b: the faces on
+   * the join's own two frames when both are measured (join-faces.ts), and the punch zooms about the face through them. */
   function matchedFace(i: number) {
     const framing = matched?.(i), item = plan.items[i], before = plan.items[i - 1], shown = done[i - 1]?.frame;
     if (!framing || !composes[i] || !item || !before || !shown?.length || item.reverse || before.reverse || item.overlap) return undefined;
-    const at = item.startS - 1 / fps, last = sampleFrame(shown, at);
-    const a = craftFace(cuts[i - 1], mapSource(before.timeMap, at)), b = craftFace(cuts[i], mapSource(item.timeMap, item.startS));
+    const at = item.startS - 1 / fps, last = sampleFrame(shown, at), outS = mapSource(before.timeMap, at), inS = mapSource(item.timeMap, item.startS);
+    // The punch's anchor passes through the measured incoming face (only this join's frames, whatever else is measured).
+    const exact = joinFacePair(cuts[i - 1], outS, cuts[i], inS), faces = exact ? [{ t: inS, ...exact.b }] : [];
+    const a = exact?.a ?? craftFace(cuts[i - 1], outS), b = exact?.b ?? craftFace(cuts[i], inS);
     if (!a || !b) return undefined;
     const sx = (a.x - last.x) / last.w, sy = (a.y - last.y) / last.h;
     let { w, h } = framing.from;
@@ -266,7 +270,7 @@ export function fxPictures(pictures: DraftPiece[], cuts: CutItem[], fps: number,
     const fit = Math.min(1, ...[b.x / (sx * w), (1 - b.x) / ((1 - sx) * w), b.y / (sy * h), (1 - b.y) / ((1 - sy) * h)].filter(n => n > 0 && Number.isFinite(n)));
     if (fit < 1) { w *= Math.max(fit, 1 / 1.06); h *= Math.max(fit, 1 / 1.06); }
     const from = { x: Math.max(0, Math.min(1 - w, b.x - sx * w)), y: Math.max(0, Math.min(1 - h, b.y - sy * h)), w, h };
-    return { framing, from };
+    return { framing, from, faces };
   }
 }
 /** Invert a source-time map into ffmpeg setpts (seconds -> seconds). */

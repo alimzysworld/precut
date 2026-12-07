@@ -59,7 +59,7 @@ export function Basics({ root, cutId, version, value, disabled, onChange, onSave
     {SLIDERS.map(({ key, label }) => <Slider key={key} label={label} min={BASIC_BOUNDS[key][0]} max={BASIC_BOUNDS[key][1]} step={key === "exposure" ? .05 : 1} unit={key === "exposure" ? " stops" : ""} value={basic[key]} disabled={disabled} defaultValue={0}
       onChange={amount => change({ ...basic, [key]: amount })} onRelease={amount => change({ ...basic, [key]: amount }, true)} />)}
     <Button type="button" disabled={disabled || saving} onClick={() => void save()}>{saving ? "Saving…" : "Use for new edits"}</Button>
-    {saved ? <p role="status" className="text-micro text-muted">Look and basics saved for new edits.</p> : null}
+    {saved ? <p role="status" className="text-micro text-muted">Colour and basics saved for new edits.</p> : null}
     {error ? <InlineError className="text-micro text-danger">{error}</InlineError> : null}
   </div>;
 }

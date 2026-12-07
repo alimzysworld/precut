@@ -1,5 +1,5 @@
+import { pictureLook, matchesLayoutSource } from '../shared/layout-source';
 import {withClipTransforms} from '../shared/clip-transform';
-import { balancedLook } from "../shared/clip-balance";
 import { liveSound, liveVoicePeaks } from "./live-sound";
 import { app } from "electron";
 import type { SoundTimeline } from "./live-sound-types";
@@ -25,7 +25,7 @@ import { estimateAutoBasic, measureBasicHistogram, exposureSpans, livePieceId, n
 import { independentPreparation, runActivity, withRenderSlot, currentActivity } from "./activity";
 import { normalizeBasic, validBasic } from "./basics";
 import { getPreferences } from "./settings";
-import { cutFraming, joinFraming, framingRectAt, matchedFraming, type CutFraming } from "./preview";
+import { cutFraming, joinFraming, joinFaceFrames, framingRectAt, matchedFraming, type CutFraming } from "./preview";
 import { loadDraftVersion, type StoredVersion } from "./sidekick";
 import { draftGeometry, unknownDraftSize } from "./draft-geometry";
 
@@ -307,8 +307,8 @@ async function savedGrade(record: StoredVersion): Promise<LookGrade> {
   return record.grade ?? gradeForLook("rec709", (await getPreferences()).look);
 }
 /** `now` (LK1, a look hover or pick): answer with the colour known now instead of waiting for a measurement. */
-export async function pieceLuts(root: string, cutId: string, version: number, look: { preset: LookPreset; intensity: number; basic?: BasicAdjust; matchClips?: boolean; matchRef?: number | null; mixer?: Grade["mixer"] | null; previewPiece?: number; previewLook?: PieceLook | null; now?: boolean }): Promise<string[]> {
-  if (!isLookPreset(look.preset) || !Number.isFinite(look.intensity) || look.intensity < 0 || look.intensity > 1) throw new Error("Choose a gallery look and intensity from 0 to 1.");
+export async function pieceLuts(root: string, cutId: string, version: number, look: { preset: LookPreset; intensity: number; basic?: BasicAdjust; matchClips?: boolean; matchRef?: number | null; mixer?: Grade["mixer"] | null; previewPiece?: number; previewLook?: PieceLook | null; previewLayoutSource?: import("../shared/schema").LayoutSourceTarget; now?: boolean }): Promise<string[]> {
+  if (!isLookPreset(look.preset) || !Number.isFinite(look.intensity) || look.intensity < 0 || look.intensity > 1) throw new Error("Choose a gallery style and intensity from 0 to 1.");
   if (look.basic !== undefined && !validBasic(look.basic)) throw new Error("Choose valid Basic adjustments.");
   if (look.matchClips !== undefined && typeof look.matchClips !== "boolean") throw new Error("Choose whether to match clips.");
   validateMatchRef(look.matchRef);
@@ -318,13 +318,14 @@ export async function pieceLuts(root: string, cutId: string, version: number, lo
   const context = await colourContext(root, cutId, version, undefined, known);
   const { record, colours, matched, pieces } = context;
   if (look.previewPiece !== undefined && (!Number.isInteger(look.previewPiece) || !pieces.some(p => p.piece === look.previewPiece))) throw new Error("Choose a clip in this edit.");
-  const grade = look.previewPiece === undefined ? { ...await savedGrade(record), preset: look.preset, intensity: look.intensity,
+  if (look.previewLayoutSource && !pieces.some(p=>matchesLayoutSource(p,look.previewLayoutSource))) throw new Error("Choose a layout source in this edit.");
+  const grade = look.previewPiece === undefined && look.previewLayoutSource === undefined ? { ...await savedGrade(record), preset: look.preset, intensity: look.intensity,
     ...(look.basic !== undefined ? { basic: normalizeBasic(look.basic) } : {}),
     ...(look.matchClips !== undefined ? { matchClips: look.matchClips } : {}),
     ...(look.matchRef !== undefined ? { matchRef: look.matchRef } : {}),
     ...(look.mixer !== undefined ? { mixer: normalizeMixer(look.mixer) } : {}) } : await savedGrade(record);
   if (grade.matchRef != null && !pieces[grade.matchRef]?.clipId) throw new Error("Choose a reference clip in this edit.");
-  const pieceLooks = pieces.map(p => balancedLook(record,p.clipId,angleFxPiece(record,p.clipId,p.piece ?? 0),look.previewPiece !== undefined && p.piece === look.previewPiece ? normalizePieceLook(look.previewLook) : undefined));
+  const pieceLooks = pieces.map(p => pictureLook(record,p,angleFxPiece(record,p.clipId,p.piece ?? 0),(look.previewLayoutSource ? matchesLayoutSource(p,look.previewLayoutSource) : look.previewPiece !== undefined && p.piece === look.previewPiece) ? normalizePieceLook(look.previewLook) : undefined));
   const key = JSON.stringify([grade, pieceLooks]);
   const results = pieceLutResults.get(context) ?? new Map<string, string[]>();
   pieceLutResults.set(context, results);
@@ -426,10 +427,13 @@ async function buildDraftTimeline(root: string, cutId: string, version: number):
   // TRK2: the locked clips' tracks into memory before the pictures are framed (a missing one tracks again in the
   // background; its clip plays as framed until the timeline is read again).
   if (record.pieceFx?.some(f => f?.lock)) await (await import('./tracking/lock')).loadLockTracks(root, record.pieceFx, record.assembly.shoot.clips, false).catch(error => console.error('[lock] tracks:', error));
+  // FACE1b: the faces on the matched joins' own frames, from the shoot's cache (a frame not measured yet is measured in the
+  // background; its join frames on the face track until the timeline is read again).
+  await (await import('./join-faces-measure')).loadJoinFaces(root, joinFaceFrames(cutList, template.fps, { w: template.width, h: template.height }, record), false).catch(error => console.error('[join-faces]', error));
   const frames = await phase("draftPictures", () => draftPictures(record.assembly, record.energy ?? "subtle", record.faceMatch, record, motions, framingReference(template, preferences.output.height)));
   const unmeasured: ColourPiece = { base: null, exposure: { stops: 0, rolloff: .63 } };
   let pieces: DraftPiece[] = frames.map((piece, i) => {
-    const lookPiece = angleFxPiece(record,piece.clipId,piece.piece ?? 0), liveLook = balancedLook(record,piece.clipId,lookPiece);
+    const lookPiece = angleFxPiece(record,piece.clipId,piece.piece ?? 0), liveLook = pictureLook(record,piece,lookPiece);
     return { ...piece, lookPiece, liveLook,
       lut: livePieceId((activeColours[i] ?? unmeasured).base, gradeForPiece(grade,liveLook), (activeColours[i] ?? unmeasured).exposure, grade, liveLook) };
   });

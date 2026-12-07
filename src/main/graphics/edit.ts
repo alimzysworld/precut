@@ -1,5 +1,5 @@
 import type { MotionGraphic, OverlayItem, Template, TitleTrack } from "../../shared/schema";
-import { buildFromTemplate, graphicSource, type GraphicTheme } from "./templates";
+import { buildFromTemplate, graphicSource, PLAIN_TEXT_PLACEMENT, type GraphicTheme } from "./templates";
 import { GraphicError, sanitizeGraphic } from "./sanitize";
 
 // GFX1: how graphics join an edit. A graphic is an overlay whose picture is drawn by the sandboxed renderer; the
@@ -14,6 +14,8 @@ export function graphicTheme(titles: TitleTrack | null | undefined): Partial<Gra
 /** Sanitise, check that every sampled frame draws within its budget, and make the picture used in lists and handles. */
 export async function prepareGraphic(root: string, input: unknown): Promise<{ graphic: MotionGraphic; file: string }> {
   const graphic = sanitizeGraphic(input);
+  if (graphic.template === "plain-text" && !String(graphicSource(graphic)?.params.text ?? "").trim())
+    throw new GraphicError("Enter some text to put on the video.");
   // PRO4b: a card's picture must be in this shoot's own card cache (add_card put it there).
   if (graphic.media && !await (await import("node:fs")).promises.stat((await import("node:path")).join(root, ".sidething", "overlays", graphic.media)).then(s => s.isFile() && s.size > 0, () => false))
     throw new GraphicError("That card's picture isn't in this shoot. Make the card again with add_card.");
@@ -41,6 +43,7 @@ export function graphicFromRequest(request: { template?: string; params?: Record
 
 /** Where a new graphic sits by default: wide strips nearly full width, cards and icons smaller, taller frames wider. */
 export function defaultPlacement(graphic: MotionGraphic, frame: { width: number; height: number }): { x: number; y: number; w: number } {
+  if (graphic.template === "plain-text") return { ...PLAIN_TEXT_PLACEMENT };
   if (graphic.frame === "full") return { x: 0.5, y: 0.5, w: 1 };
   const portrait = frame.width < frame.height, aspect = graphic.widthPx / graphic.heightPx;
   const base = aspect >= 2.6 ? 0.82 : aspect >= 1.6 ? 0.62 : aspect >= 1.1 ? 0.5 : 0.34;

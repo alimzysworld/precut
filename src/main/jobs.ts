@@ -868,6 +868,42 @@ async function writeListAtomic(file: string, list: string[]): Promise<void> {
 }
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+// A completed core read predates (or can finish without) the optional tracks.
+// null is a measured absence of a subject; only an absent field needs backfill.
+function hasMissingSubjects(root: string, shoot: Shoot): boolean {
+  return shoot.clips.some(clip => !clip.photo && clip.stage === "done" && clip.subject === undefined
+    && fs.existsSync(path.join(root, clip.file)));
+}
+
+async function backfillSubjects(root: string): Promise<void> {
+  const shoot = await readJson<Shoot | null>(path.join(root, ".sidething/index.json"), null);
+  if (!shoot || !hasMissingSubjects(root, shoot) || !fs.existsSync(pipelineFile("subject.py"))
+    || !fs.existsSync(path.join(venvDir(), ".precut-ready"))) return;
+  try {
+    await runActivity({ kind: "judge", root, target: null, label: "Checking framing" }, async activity => {
+      const completed = new Set<string>(), started = Date.now();
+      // The runner reuses valid receipts and re-reads the index before each save.
+      const code = await runProcess(venvPython(), ["-I", pipelineFile("subject.py"), root], line => {
+        try {
+          const event = JSON.parse(line) as { clipId?: string; pct?: number; error?: string };
+          if (event.error) console.error(`[jobs] framing ${event.clipId ?? ""}: ${event.error}`);
+          if (event.clipId && event.pct === 100) {
+            completed.add(event.clipId);
+            const left = Math.max(0, shoot.clips.length - completed.size);
+            // The count, not the label again: the details list reads "Checking framing · 57 of 200 · Approx 3 min".
+            activity.progress(completed.size / shoot.clips.length * 100, `${Math.min(completed.size, shoot.clips.length)} of ${shoot.clips.length}`, (Date.now() - started) / 1000 / completed.size * left);
+          }
+        } catch { /* Only JSONL errors are diagnostics. */ }
+      });
+      if (code !== 0) throw new Error("Couldn't finish framing. Retry in Footage.");
+    });
+    reportOptional(root, "framing", null, false);
+  } catch (error) {
+    console.error(`[jobs] framing skipped for ${root}:`, error);
+    reportOptional(root, "framing", error instanceof Error ? error.message : "Couldn't finish framing.");
+  } finally { changed(root); }
+}
+
 async function readQuietly(root: string): Promise<void> {
   const side = path.join(root, ".sidething"), addFile = path.join(side, "add-files.json"), rereadFile = path.join(side, "reread.json");
   let previewsFailed = false;
@@ -903,6 +939,7 @@ async function readQuietly(root: string): Promise<void> {
     if (!first.length && !rest) {
       if (request !== null) await fs.promises.unlink(addFile).catch(() => {});
       for (const id of resumed) if (id === "index" || id === "transcribe") reportStage(root, id, "done");
+      await backfillSubjects(root);
       return;
     }
     if (!fs.existsSync(path.join(venvDir(), ".precut-ready"))) throw new Error("Set up precut before adding clips.");
@@ -973,6 +1010,7 @@ async function readQuietly(root: string): Promise<void> {
       else quietRoots.add(root);
     }
     if (!previewsFailed) for (const id of resumed) if (id === "index" || id === "transcribe") reportStage(root, id, "done");
+    await backfillSubjects(root);
   } catch (error) {
     console.error(`[jobs] reading new footage failed for ${root}:`, error);
     reportStage(root, "index", "failed", error instanceof Error ? error.message : "Could not read the new footage. Try again.");
@@ -995,7 +1033,10 @@ export async function resumeReading(): Promise<void> {
         if (reading || adding) enqueueQuietRead(root);
         else {
           const shoot = await readJson<Shoot | null>(path.join(side, "index.json"), null);
-          if (shoot) await queueChangedSources(root, { ...shoot, root });
+          if (shoot) {
+            const queued = await queueChangedSources(root, { ...shoot, root });
+            if (!queued && hasMissingSubjects(root, shoot)) enqueueQuietRead(root);
+          }
         }
       } else if (reading || adding) {
         // A new shoot's own run was cut short: it carries on where its saved reads stopped.
@@ -1101,6 +1142,7 @@ async function runShoot(root: string): Promise<void> {
     && !initial.clips.some(clip => needsProcessing(root, clip))) {
     await makePreviews(root);
     await (await import('./angles')).measureAngles(root);
+    await backfillSubjects(root);
     return;
   }
   const name = initial?.name || path.basename(root);

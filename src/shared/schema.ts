@@ -297,7 +297,7 @@ export interface CutVersion {
   captionLanguage?: string | null;              // UL5: BCP 47 tag of translated captions in this version; null/absent = as spoken
   bigLines?: { s: number; big: boolean }[];     // J1: the person's overrides of which caption lines are big (s = the line's start, reel seconds); absent = precut's choice
   sfx?: SfxItem[];                              // J2: placed sound effects; auto ones are precut's (re-placed when the edit changes unless the person moved them)
-  faceMatch?: "off" | "snap" | "ease";          // M1: line the face up across cuts; snap = matched framing on the cut, ease = settle in over ~0.6 s (default)
+  faceMatch?: "off" | "snap" | "ease";          // M1: line the face up across cuts; snap = matched framing on the cut, ease = settle in over ~1.5 s (default; FACE1b, was 0.6 s)
   // Every piece resolved by main, in play order, so the renderer never maps ids itself.
   // A b-roll-led stretch is a "broll" piece on the spine; an overlay sits on its voice piece.
   pieces?: {
@@ -556,7 +556,7 @@ export interface Api {
   // V15: immutable live stages; slider movement never requests another LUT.
   liveGrade(id: string): Promise<{ baseId: string; presetId: string; grade: Grade; wholeGrade?: Grade; pieceLook?: PieceLook | null; exposure: { stops: number; rolloff: number; matched?: boolean; gains?: [number, number, number] } } | null>;
   liveLut(id: string): Promise<{ size: number; data: number[] }>;  // AA8: a piece's whole grade after the camera conversion (setup base, exposure, look at its intensity, custom controls), evaluated exactly as the finished render does; RGB floats 0..1, r fastest
-  pieceLuts(root: string, cutId: string, version: number, look: { preset: LookPreset; intensity: number; basic?: BasicAdjust; matchClips?: boolean; matchRef?: number | null; mixer?: Grade["mixer"] | null; now?: boolean }): Promise<string[]>;  // AA8 (LK1: now = the colour known now, never waits to measure): liveLut ids, one per DraftPiece in order, for an unsaved look choice; no model call
+  pieceLuts(root: string, cutId: string, version: number, look: { preset: LookPreset; intensity: number; basic?: BasicAdjust; matchClips?: boolean; matchRef?: number | null; mixer?: Grade["mixer"] | null; previewPiece?: number; previewLook?: PieceLook | null; previewLayoutSource?: LayoutSourceTarget; now?: boolean }): Promise<string[]>;  // AA8 (LK1: now = the colour known now, never waits to measure): liveLut ids, one per DraftPiece in order, for an unsaved look choice; no model call
   autoBasic(root: string, cutId: string, version: number): Promise<BasicAdjust>;  // G1: "Auto" from measured exposure, white balance and tonal range; no model call
   musicCatalog(retry?: boolean): Promise<import("./music-library").MusicCatalog>; // V25: immediate cached rows and background measurement progress
   listMusic(): Promise<{ file: string; name: string; durationS: number; bpm: number | null }[]>;  // M1: tracks in the music folder (absolute paths), measured once and cached
@@ -679,7 +679,7 @@ export type ExportTarget = EditorId | "mp4";
 export type FramingMode = "off" | "steady" | "face";       // steady = remove camera shake; face = keep the face locked in place (steadies too)
 export interface FramingChoice { mode: FramingMode; tight?: number }  // tight 0..1 for "face" (0 loose, 1 close), default 0.4
 export type TransitionKind = "cut" | "snap" | "ease" | "zoom" | "whip" | "dissolve" | "ramp";
-// cut = hard cut; snap = face lined up on the cut; ease = face settles in (~0.6 s); zoom = punch through;
+// cut = hard cut; snap = face lined up on the cut; ease = face settles in (~1.5 s); zoom = punch through;
 // whip = fast pan with motion blur; dissolve = cross-fade; ramp = speed ramp (tail of A speeds up, head of B lands back to 1x)
 export type TransitionSound = "whoosh" | "hit" | "pop" | "riser";   // synthesised locally, no files or licences
 // J7 (docs/SPIKE-15-captions-sound.md, "VS Code for video"): heavy or third-party capabilities are add-ons the person
@@ -789,13 +789,19 @@ export interface LowerThird { id: string; s: number; e: number; title: string; s
 // UL3: how a piece is laid out. screen = a screen recording fills the frame; bubble = screen with the face in a round bubble;
 // split = face and screen side by side (or stacked in 9:16); title = a title card over a blurred frame; placeholder = a shot
 // still to film or add: the picture stays the person, the timeline shows "Shot needed: <note>" until something is dropped in.
+export interface LayoutSource {
+  clipId: string; s: number;
+  look?: PieceLook | null;
+  transform?: ClipTransform;
+}
+export interface LayoutSourceTarget { s: number; e: number; slot: "a" | "b" }
 export interface LayoutChoice {
   kind: "face" | "screen" | "bubble" | "split" | "title" | "placeholder" | "scene";
   /** V37: timed layouts extend the original model. Legacy piece choices remain readable. */
   s?: number;
   e?: number;
   id?: import('./layout-presets').LayoutId;
-  sources?: { a?: { clipId: string; s: number }; b?: { clipId: string; s: number } };
+  sources?: { a?: LayoutSource; b?: LayoutSource };
   swap?: boolean;
   boxes?: import('./layout-presets').LayoutBoxes;
   radius?: number;
@@ -1135,6 +1141,8 @@ export type ActivityStage = "preparing" | "sound" | "picture" | "saving";
 // AA5-AA7: drafts are played live, never rendered. Proxies carry only the camera
 // conversion to Rec.709 (made once at import); everything else is a live layer.
 export interface DraftPiece {
+  layoutSource?: LayoutSource;
+  layoutSourceTarget?: LayoutSourceTarget;
   transform?: ClipTransform; // V46: same output-space recipe as the finished renderer
 
   startS: number; endS: number;            // on the reel timeline

@@ -19,6 +19,7 @@ import { COLOUR_MEASUREMENT_REVISION } from './grade';
 import { captionSafeArea, DEFAULT_CAPTION_STYLE, type CaptionTrack } from "./titles/captions";
 import { tool } from "./tools";
 import { planFx, mapTime } from "./edits-fx";
+import { finishedFrame, finishedSources } from './finished-frame';
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 export function coverDuration(record: StoredVersion): number {
@@ -75,9 +76,12 @@ export function coverCacheKey(_cutId: string, record: StoredVersion, choice: Cov
   const assembly = { template: record.assembly.template,
     cutList: record.assembly.cutList.map(c => ({ ...c, seg: c.seg ? { ...c.seg, clip: stableClip(c.seg.clip) } : null })),
     broll: record.assembly.reel.broll.map(o => ({ ...o, seg: { ...o.seg, clip: stableClip(o.seg.clip) } })) };
-  return createHash("sha256").update(JSON.stringify({ revision: 5, colourRevision: COLOUR_MEASUREMENT_REVISION, t: choice.t, title: choice.title,
+  // FACE1b: a vertical edit that face-matches any join frames it on the join's own faces and settles over 1.5 s.
+  const matches = record.assembly.template.height > record.assembly.template.width && [record.faceMatch ?? "ease", record.transition?.kind, ...(record.joins ?? []).map(j => j?.kind)].some(k => k === "snap" || k === "ease");
+  return createHash("sha256").update(JSON.stringify({ revision: 6, ...(matches ? { faceMatchRevision: 2 } : {}), colourRevision: COLOUR_MEASUREMENT_REVISION, t: choice.t, title: choice.title,
     grade: record.grade, titles: record.titles, framing: record.framing, pieceFx: record.pieceFx, energy: record.energy,
-    faceMatch: record.faceMatch, transition: record.transition, overlays: record.overlays, joins: record.joins, assembly, context })).digest("hex");
+    faceMatch: record.faceMatch, transition: record.transition, overlays: record.overlays, joins: record.joins,
+    layouts: record.layouts, angleCuts: record.angleCuts, assembly, context })).digest("hex");
 }
 export function coverTrack(record: StoredVersion, title: string, preferences: Preferences): CaptionTrack {
   const style = { ...(record.titles?.captionStyle ?? preferences.captions.style ?? DEFAULT_CAPTION_STYLE), animation: "none" as const, emphasis: false };
@@ -91,7 +95,8 @@ export function coverTrack(record: StoredVersion, title: string, preferences: Pr
 }
 async function coverIdentity(root: string, cutId: string, record: StoredVersion, finishedFrame = false) {
   const choice = coverChoice(record), preferences = await getPreferences();
-  const clips = [...record.assembly.cutList.flatMap(c => c.seg ? [c.seg.clip] : []), ...record.assembly.reel.broll.map(o => o.seg.clip)];
+  const { cutList, reel, shoot } = record.assembly;
+  const clips = finishedSources(cutList, reel.broll.map(o => o.seg.clip), shoot.clips, record);
   const sources = await Promise.all([...new Set(clips.map(c => path.resolve(root, c.file)))].sort().map(async file => {
     const stat = await fs.stat(file); return [file, stat.size, stat.mtimeMs, stat.ctimeMs];
   }));
@@ -145,7 +150,7 @@ export async function renderCover(root: string, cutId: string, record: StoredVer
   const existing = pending.get(identity.file); if (existing && !currentActivity()) return existing;
   const work = runActivity({ kind: "looks", root, target: { cutId, version: record.version }, label: "Making cover", cancelable: true }, activity => withRenderSlot(activity, async () => {
     if (await nonempty(identity.file)) return identity.file;
-    const { template, cutList, reel } = record.assembly;
+    const { template, cutList, reel, shoot } = record.assembly;
     const { renderFinishingPreview } = await import("./preview");
     const extracted = `${identity.file}.${randomUUID()}.frame.jpg`;
     const picture = finishedVideo ? extracted : await renderFinishingPreview(root, cutList, { name: `cover-picture-${identity.key}`, template, full: true,
@@ -155,8 +160,8 @@ export async function renderCover(root: string, cutId: string, record: StoredVer
       if (finishedVideo) await promisify(execFile)(tool('ffmpeg'), ['-v', 'error', '-nostdin', '-y', '-ss', String(identity.choice.t), '-i', finishedVideo, '-frames:v', '1', '-q:v', '2', extracted],
         { signal: currentActivity()?.signal, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 });
       if (identity.choice.title?.trim()) {
-        const scale = Math.min(Math.min(template.width, template.height), identity.preferences.output.height) / Math.min(template.width, template.height);
-        const width = Math.round(template.width * scale / 2) * 2, height = Math.round(template.height * scale / 2) * 2;
+        const { w: width, h: height } = finishedFrame(template, identity.preferences.output.height,
+          finishedSources(cutList, reel.broll.map(o => o.seg.clip), shoot.clips, record));
         await titleStill(coverTrack(record, identity.choice.title, identity.preferences), width, height, titleFile);
         await promisify(execFile)(tool("ffmpeg"), ["-v", "error", "-y", "-i", picture, "-i", titleFile,
           "-filter_complex", "[0:v][1:v]overlay=format=auto,format=yuvj420p[v]", "-map", "[v]", "-frames:v", "1", "-q:v", "2", temporary],

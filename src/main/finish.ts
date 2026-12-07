@@ -166,7 +166,7 @@ export function finishCut(root: string, cutId: string, version: number, opts: Fi
   const keys = Object.keys(opts).filter(key => opts[key as keyof FinishOptions] !== undefined);
   const lookOnly = keys.length > 0 && keys.every(key => lookKeys.has(key));
   const soundOnly = keys.length > 0 && keys.every(key => key === "music" || key === "audio" || key === "cutToBeat");
-  const save = (base: number) => runActivity({ kind: "finish", root, target: { cutId, version }, label: soundOnly ? "Saving sound" : lookOnly ? "Saving your look" : "Saving edit", cancelable: true }, activity => {
+  const save = (base: number) => runActivity({ kind: "finish", root, target: { cutId, version }, label: soundOnly ? "Saving sound" : lookOnly ? "Saving your colour" : "Saving edit", cancelable: true }, activity => {
     activity.progress(null, "Waiting");
     // Acquire the existing shoot lock before the global media slot. An edit
     // holding that lock may still need to render its own draft.
@@ -248,7 +248,7 @@ export function finishCut(root: string, cutId: string, version: number, opts: Fi
           intensity: opts.intensity ?? (previous as { intensity?: number } | null)?.intensity ?? defaults.intensity,
           basic: previous?.basic ?? defaults.basic,
         } : defaults;
-        activity.progress(null, "Applying the look");
+        activity.progress(null, "Applying the colour");
         record.grade = { ...await resolveLook(root, preference), ...(previous?.matchClips !== undefined ? { matchClips: previous.matchClips } : {}), ...(previous?.matchRef !== undefined ? { matchRef: previous.matchRef } : {}), ...(previous?.mixer ? { mixer: previous.mixer } : {}), ...(previous?.grain !== undefined ? { grain: previous.grain } : {}), ...(previous?.vignette !== undefined ? { vignette: previous.vignette } : {}), ...(previous?.detail !== undefined ? { detail: previous.detail } : {}), ...(previous?.filmFade !== undefined ? { filmFade: previous.filmFade } : {}) };
       }
       if (opts.filmFade !== undefined) record.grade = { ...(record.grade ?? gradeForLook("rec709", (await getPreferences()).look)), filmFade: opts.filmFade };
@@ -295,7 +295,7 @@ export function finishCut(root: string, cutId: string, version: number, opts: Fi
       if (opts.cutToBeat !== true && record.cutMusicPlan && !currentCutMusicPlan(record)) record.cutToBeat = false;
       if (opts.cutToBeat === true) refreshMusicCutReceipt(record);
       record.feedback = opts.cutToBeat === true ? record.cutMusicPlan!.summary : "Updated finishing";
-      activity.update({ label: lookOnly ? "Saving your look" : "Saving edit" });
+      activity.update({ label: lookOnly ? "Saving your colour" : "Saving edit" });
       activity.progress(null, "Rendering the draft");
       await renderStoredPreview(root, cutId, record, assembly);
       finishingProgress(root, cutId, 100);

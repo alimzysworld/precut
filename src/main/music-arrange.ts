@@ -17,18 +17,20 @@ import { independentPreparation, awaitSoundPreparation, runActivity, currentActi
 import { tool, toolEnvironment } from './tools';
 import { chooseStory, retimeStory, storyCallGate, SupersededStory, STEM_NAMES, type StoryPoint } from './music-story';
 export { validateShape } from './music-story';
+import { arrangeBars } from './music-bars';
+export { arrangeBars } from './music-bars';
 
 type Music = NonNullable<StoredVersion['music']>;
 export interface MusicMeasurements { beats?: number[]; durationS: number; bars: number[]; sections: number[]; sectionFacts?: {index:number;s:number;e:number;rmsDb:number;strongHits:number}[]; hits: number[]; metre: string; rhythmSource: string }
 export interface MusicPart { sourceS: number; sourceE: number; atS: number; section: number }
 /** Said in the music panel and in an export's result when Follow the story ran without the model's decision. */
 export const STORY_UNAVAILABLE = "The music fits the length but wasn't shaped to the story: couldn't get an answer from the model.";
-export interface MusicArrangement { summary?: string; storyNote?: string; repeats?: string; alreadyFits?: boolean; key: string; file: string; stems?: MusicStems; durationS: number; parts: MusicPart[]; shape: StoryPoint[]; measurements: MusicMeasurements; ending: 'original outro'; outputs: Awaited<ReturnType<typeof sourceIdentity>>[]; }
+export interface MusicArrangement { arrangerVersion?: number; summary?: string; storyNote?: string; repeats?: string; alreadyFits?: boolean; key: string; file: string; stems?: MusicStems; durationS: number; parts: MusicPart[]; shape: StoryPoint[]; measurements: MusicMeasurements; ending: 'original outro'; outputs: Awaited<ReturnType<typeof sourceIdentity>>[]; }
 const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 /** V63: a hand pin keeps the accepted clock only while its arrangement still
  * reaches the edit's end on its musical ending: within one measured beat of
- * the track. A bigger length change refits (the story decision is cached, so
- * no model call). Unmeasured tracks keep the pin until measurement exists. */
+ * the track. A bigger length change refits and checks whether the cached story
+ * still fits. Unmeasured tracks keep the pin until measurement exists. */
 async function pinFits(root:string,file:string,pinnedS:number,durationS:number,pinnedKey?:string) {
   const delta=Math.abs(pinnedS-durationS);
   if(delta<1/48000)return true;
@@ -69,7 +71,7 @@ async function movedOldPin(root:string,file:string,key:string) {
 }
 const editClock=(s:number)=>{const t=Math.round(s);return `${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}`;};
 /** V63: say when reaching the length meant playing part of the song again. */
-export function repeatLine(parts:MusicPart[],durationS:number) {
+export function repeatLine(parts:MusicPart[],durationS:number,trackS?:number) {
   const blocks:MusicPart[][]=[];let open=false;
   parts.forEach((p,i)=>{
     const repeat=parts.slice(0,i).some(q=>Math.min(q.sourceE,p.sourceE)-Math.max(q.sourceS,p.sourceS)>.05);
@@ -77,11 +79,19 @@ export function repeatLine(parts:MusicPart[],durationS:number) {
     open=repeat;
   });
   if(!blocks.length)return undefined;
-  return blocks.length>1 ? `Repeats ${blocks.length} sections to reach ${editClock(durationS)}` : `Repeats ${blocks[0][0].section===0 ? 'the opening' : 'a section'} to reach ${editClock(durationS)}`;
+  const sections=Math.max(blocks.length,new Set(blocks.flat().map(p=>p.section)).size);
+  // NAT10: a song at least as long as the edit never repeats to reach its length; a repeat there is a story change
+  // going back to music already heard, and is said that way.
+  const why=trackS!==undefined && trackS>=durationS ? 'where the story goes back to it' : `to reach ${editClock(durationS)}`;
+  return sections>1 ? `Repeats ${sections} sections ${why}` : `Repeats ${blocks[0][0].section===0 ? 'the opening' : 'a section'} ${why}`;
 }
 function withRepeats(a:MusicArrangement):MusicArrangement {
-  const repeats=repeatLine(a.parts,a.durationS);
-  return repeats ? {...a,repeats,summary:`${(a.summary ?? 'Music fits the edit').replace(/\.\s*$/,'')}. ${repeats}`} : a;
+  // Only a story decision (more than its opening point) can make a long-enough song repeat for the story.
+  const repeats=repeatLine(a.parts,a.durationS,(a.shape?.length ?? 0)>1 ? a.measurements?.durationS : undefined);
+  // The final bar plan can advance beyond a requested section or swallow a
+  // late payoff in its ending. Do not repeat the model's unverified hit claims.
+  const summary=a.shape?.length && !a.alreadyFits ? "Music fits the edit and keeps the song's ending" : a.summary?.replace(/\.?\s*Repeats .* (?:to reach \d+:\d+|where the story goes back to it)\s*$/,'') ?? 'Music fits the edit';
+  return {...a,repeats,summary:repeats ? `${summary.replace(/\.\s*$/,'')}. ${repeats}` : summary};
 }
 const pending = new Map<string, Promise<MusicArrangement|null>>();
 const failures = new Map<string,string>();
@@ -109,42 +119,6 @@ export async function arrangeProcess(args:string[]) {
   });
 }
 
-/** Complete bars internally, a possible pickup at the opening, untouched outro
- * at picture end. Arbitrary picture lengths cannot also be whole-bar totals. */
-export function arrangeBars(m: MusicMeasurements, durationS: number, startS = 0, shape: StoryPoint[] = []): MusicPart[] {
-  if (!Number.isFinite(durationS) || durationS <= 0 || durationS > 1800) throw Error('Choose an edit under 30 minutes.');
-  const bars = m.bars.filter(t=>Number.isFinite(t) && t>=0 && t<m.durationS).sort((a,b)=>a-b);
-  if(bars.length<2)throw Error('Could not find bars in this track.');
-  const cadenceLength=m.durationS-bars[Math.max(0,bars.length-4)];
-  const cadence=bars.find(t=>m.durationS-t<=Math.min(durationS/4,cadenceLength)) ?? bars.at(-1)!;
-  const outro = (m.durationS-cadence<=durationS ? cadence : undefined) ?? [...bars].reverse().find(t=>m.durationS-t<=durationS) ?? Math.max(0,m.durationS-durationS);
-  const tail=m.durationS-outro, prefix=durationS-tail, parts:MusicPart[]=[];
-  const barLengths=bars.slice(1).map((b,i)=>b-bars[i]).sort((a,b)=>a-b);
-  const barLength=barLengths[Math.floor(barLengths.length/2)];
-  let remaining=prefix, cursor=-1, lastPoint:StoryPoint|undefined;
-  // Fill backwards so any fractional pickup stays at the opening. The final
-  // section is always the real recorded ending, never a fade on a loop.
-  while(remaining>1e-7){
-    // Select at the bar's middle, so a story boundary uses the nearest bar
-    // rather than always advancing the change by a whole bar.
-    const point=[...shape].reverse().find(p=>p.atS<=Math.max(0,remaining-barLength/2)+1e-7) ?? shape[0];
-    const sectionStart=point ? m.sections[point.section] : 0;
-    const first=Math.max(0,bars.findIndex(t=>t>=sectionStart));
-    if(cursor<first || point!==lastPoint){
-      const preferred=point ? (m.sections[point.section+1] ?? m.durationS) : Math.min(m.durationS,startS+remaining);
-      const found=bars.findIndex(t=>t>=preferred);
-      cursor=Math.min(bars.length-2,Math.max(first,found<0 ? bars.length-2 : found-1));
-      lastPoint=point;
-    }
-    const a=bars[cursor],b=bars[cursor+1],length=Math.min(remaining,b-a);
-    parts.unshift({sourceS:b-length,sourceE:b,atS:remaining-length,section:Math.max(0,m.sections.reduce((last,t,i)=>t<=a ? i : last,-1))});
-    cursor--;
-    remaining-=length;
-    startS=Math.max(0,a-(b-a));
-  }
-  parts.push({sourceS:outro,sourceE:m.durationS,atS:prefix,section:Math.max(0,m.sections.reduce((last,t,i)=>t<=outro ? i : last,-1))});
-  return parts;
-}
 
 export function storyPacket(record:ArrangeRecord,fx:FxPlan) {
   return {reason:record.assembly.reel.why,durationS:fx.durationS,
@@ -211,12 +185,12 @@ async function request(root:string,record:ArrangeRecord,fx:FxPlan) {
   const holds=(anchor?.holds ?? []).filter(h=>Number.isFinite(h.atS) && h.atS>=0 && Number.isFinite(h.s) && h.s>0);
   if(anchor && pinned && holds.length && Math.abs(anchor.durationS+holds.reduce((n,h)=>n+h.s,0)-fx.durationS)<2e-3)
     return {music:music as Music,file,key:digest([12,anchor.key,holds]),source,durationS:fx.durationS,packet:anchor.packet,moments:anchor.moments,storyKey:anchor.storyKey,scope,installed,held:{base:anchor.key,baseS:anchor.durationS,holds} as Held|null};
-  if(anchor && pinned && !holds.length && await pinFits(root,file,anchor.durationS,fx.durationS,anchor.key))
+  if(anchor && pinned && !holds.length && (!music.followStory || Math.abs(anchor.durationS-fx.durationS)<=1) && await pinFits(root,file,anchor.durationS,fx.durationS,anchor.key))
     return {music:music as Music,file,...anchor,source,scope,installed,held:null as Held|null};
-  // V63: a refit for a new length keeps the pinned story decision (its moments
-  // retime onto this edit), so a trim never buys another model call.
+  // Keep the accepted story's identity during a refit. chooseStory reuses its
+  // judgement only while its length and section landings still fit this edit.
   const storyKey=moments ? pinned && anchor?.storyKey ? anchor.storyKey : digest([2,identity,installed,storyIdentity(record,fx)]) : null;
-  const key=digest([11,installed,scope,identity,Math.round(fx.durationS*48000)/48000,music.startS,!!music.fit,!!music.followStory,packet,storyKey]);
+  const key=digest([13,installed,scope,identity,Math.round(fx.durationS*48000)/48000,music.startS,!!music.fit,!!music.followStory,packet,storyKey]);
   return {music:music as Music,file,key,source,durationS:fx.durationS,packet,moments,storyKey,scope,installed,held:null as Held|null};
 }
 type Held={base:string;baseS:number;holds:{atS:number;s:number}[]};
@@ -268,6 +242,7 @@ export async function readMusicArrangement(root:string,record:ArrangeRecord,fx:F
   const r=await request(root,record,fx);if(!r)return null;
   const file=path.join(root,'.sidething/finish-cache',`arrange-${r.key}.json`);
   try {const value=JSON.parse(await fs.readFile(file,'utf8')) as MusicArrangement;
+    if(value.shape?.length && value.arrangerVersion!==3)return null;   // 3: NAT10, a story point never replays the section already playing
     const outputs=[value.file,...Object.values(value.stems ?? {})];
     if(!value.outputs || value.outputs.length!==outputs.length)return null;
     // FIX7: a receipt names its outputs by absolute path. In a moved or copied shoot they are the same files in this
@@ -343,7 +318,7 @@ export async function arrangedMusic(root:string,record:ArrangeRecord,fx:FxPlan,w
           await processAudio(['-I',helper,'render',spec]);
           const outputs={} as Record<string,string>;
           for(const name of stems ? ['mix',...names] : ['mix']){const output=path.join(cache,`arrange-${r.key}-${name}.wav`);await fs.rename(path.join(staging,name+'.wav'),output);outputs[name]=output;}
-          const result:MusicArrangement={summary:decision?.summary ?? storyNote,storyNote,alreadyFits:decision?.alreadyFits,key:r.key,file:outputs.mix,stems:stems ? Object.fromEntries(names.map(n=>[n,outputs[n]])) as unknown as MusicStems : undefined,durationS:r.durationS,parts,shape,measurements,ending:'original outro',outputs:await Promise.all([outputs.mix,...(stems ? names.map(n=>outputs[n]) : [])].map(sourceIdentity))};
+          const result:MusicArrangement=withRepeats({arrangerVersion:3,summary:decision?.summary ?? storyNote,storyNote,alreadyFits:decision?.alreadyFits,key:r.key,file:outputs.mix,stems:stems ? Object.fromEntries(names.map(n=>[n,outputs[n]])) as unknown as MusicStems : undefined,durationS:r.durationS,parts,shape,measurements,ending:'original outro',outputs:await Promise.all([outputs.mix,...(stems ? names.map(n=>outputs[n]) : [])].map(sourceIdentity))});
           currentActivity()?.signal.throwIfAborted();
           const timingFile=path.join(staging,'timing.json');await fs.writeFile(timingFile,JSON.stringify({sourceS:duration,outputS:r.durationS,seconds:(Date.now()-started)/1000}));await fs.rename(timingFile,path.join(cache,timingName));
           const receipt=path.join(staging,'receipt.json');await fs.writeFile(receipt,JSON.stringify(result));await fs.rename(receipt,path.join(cache,`arrange-${r.key}.json`));

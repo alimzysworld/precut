@@ -14,7 +14,7 @@ How to read the packet:
 - `audio.spans`: per clip, the voice level, the music level under it (gain and ducking included) and `marginDb`, the voice over the music at its worst moment (`worstAtS`). Under about 9 dB the music fights the voice. `clipping` lists reel times where the source sound clipped. `measured: false` means some sound could not be read; do not guess about it.
 - `captions.collisions`: caption lines that sit on the face or outside the posting app's safe area. `bigLines` are the designed big caption lines you may switch on or off.
 - `transitions`: every join with its kind and sound. `takes`: other finished takes of each spoken line, with the judge's notes.
-- `frames`: stills about every 1.5 s (images attached in order), before the look and captions. Use them for picture problems: a weak opening image, a frozen or awkward frame, the face drifting.
+- `frames`: stills about every 1.5 s (images attached in order), before the colour and captions. Use them for picture problems: a weak opening image, a frozen or awkward frame, the face drifting.
 - `yours`: what the person changed by hand. Never undo it, never fix around it, never mention it as a problem.
 
 What counts as an issue (examples of the right specificity):

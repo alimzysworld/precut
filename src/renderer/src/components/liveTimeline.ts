@@ -1,3 +1,4 @@
+import {withLayoutSourceEffects} from '../../../shared/layout-source';
 import {withClipTransforms} from '../../../shared/clip-transform';
 import { pinKeys, pinTrackId, type PinChoice } from '../../../shared/pin-keys';
 import { updateCaptionWord } from "../../../shared/caption-words";
@@ -53,7 +54,7 @@ function liveBleeps(timeline: DraftTimeline, version: CutVersion) {
  * (a track still being made: the item draws at its pick placement until it is ready). */
 function livePins<T extends {s:number;e:number;x?:number;y?:number;w?:number;pin?:PinChoice}>(timeline: DraftTimeline, version: CutVersion, items: T[]): T[] {
   if(!timeline.pinTracks || !items.some(item=>item.pin))return items;
-  const pieces=withClipTransforms(timeline.pieces,version.pieceFx),frame={width:timeline.width,height:timeline.height,fps:timeline.fps ?? 25};
+  const pieces=withClipTransforms(withLayoutSourceEffects(timeline.pieces,version.layouts),version.pieceFx),frame={width:timeline.width,height:timeline.height,fps:timeline.fps ?? 25};
   return items.map(item=>{const track=item.pin && timeline.pinTracks![pinTrackId(item.pin)],keys=track && pinKeys(item,pieces,track,frame);return keys ? {...item,pinKeys:keys} : item;});
 }
 export function presentLiveTitles(titles: TitleTrack | null | undefined, timeline: DraftTimeline, version: CutVersion, bleeps = liveBleeps(timeline, version)): TitleTrack {
@@ -72,7 +73,7 @@ export function finishTimeline(timeline: DraftTimeline, version: CutVersion, roo
   const otherTrack=!!source.liveSound?.music && source.liveSound.music.arrangementSource!==version.music?.file;
   // V63: the same fitted track keeps its prepared arrangement and clock; only levels follow the version.
   const heard=source.liveSound?.music,fitted=version.music && (version.music.fit || version.music.followStory) && heard?.arrangementSource===version.music.file && heard.arrangementState==='ready' && !!heard.fit===!!version.music.fit && !!heard.followStory===!!version.music.followStory ? heard : undefined;
-  return voiceFromVersion({...timeline,...(otherTrack ? {musicGrid:undefined,musicBeatsS:undefined} : {}),pieces:withClipTransforms(timeline.pieces,version.pieceFx),uniformBalances:version.balances,correctionKey:version.feedback?.startsWith("Auto correct ") ? version.version : undefined,uniformGrade:version.grade,uniformPieceLooks:(version.pieceFx ?? []).map(fx=>fx?.look ?? null),titles:presentLiveTitles(titles,timeline,version,bleeps),overlays:livePins(timeline,version,version.overlays ?? []).map(item=>({...item,url:`st-media://local/${encodeURIComponent(root)}/overlays/${encodeURIComponent(item.file)}`,...(item.graphic?.media ? {mediaUrl:`st-media://local/${encodeURIComponent(root)}/overlays/${encodeURIComponent(item.graphic.media)}`} : {}),...(item.graphic?.frames?.length ? {framesUrl:item.graphic.frames.map(f=>`st-media://local/${encodeURIComponent(root)}/overlays/${encodeURIComponent(f)}`)} : {})})),
+  return voiceFromVersion({...timeline,...(otherTrack ? {musicGrid:undefined,musicBeatsS:undefined} : {}),pieces:withClipTransforms(withLayoutSourceEffects(timeline.pieces,version.layouts),version.pieceFx),uniformBalances:version.balances,correctionKey:version.feedback?.startsWith("Auto correct ") ? version.version : undefined,uniformGrade:version.grade,uniformPieceLooks:(version.pieceFx ?? []).map(fx=>fx?.look ?? null),titles:presentLiveTitles(titles,timeline,version,bleeps),overlays:livePins(timeline,version,version.overlays ?? []).map(item=>({...item,url:`st-media://local/${encodeURIComponent(root)}/overlays/${encodeURIComponent(item.file)}`,...(item.graphic?.media ? {mediaUrl:`st-media://local/${encodeURIComponent(root)}/overlays/${encodeURIComponent(item.graphic.media)}`} : {}),...(item.graphic?.frames?.length ? {framesUrl:item.graphic.frames.map(f=>`st-media://local/${encodeURIComponent(root)}/overlays/${encodeURIComponent(f)}`)} : {})})),
     ...(source.liveSound ? {liveSound:{...source.liveSound,laneLevels:version.laneLevels,laneMuted:version.laneMuted,bleeps:bleeps.filter(b=>soundPieces?.some(p=>!p.muted && (p.layer ?? 0)===0 && p.piece===b.piece)).map(({piece,...b})=>b),effects:source.liveSound.effects.map(p=>{
       const item=version.sfx?.find(s=>s.id===p.id);if(!item)return p;
       const length=item.lengthS ?? p.endS-p.startS,delta=item.atS-p.startS;

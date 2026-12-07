@@ -62,8 +62,8 @@ export const CONTROL_TIPS = {
   mix: "Cleans voices, levels clips and sets the music under them.",
   correct: "Balances brightness and white balance across clips. Keeps changes you made by hand.",
   correctClip: "Balances this clip's brightness and white balance.",
-  fade: "Lifts dark areas and softens bright areas for a faded film look.",
+  fade: "Lifts dark areas and softens bright areas for a faded film style.",
   diffusion: "Softens fine detail and spreads bright highlights for a softer picture.",
-  intensity: "Sets how strongly the chosen look changes the picture.",
+  intensity: "Sets how strongly the chosen style changes the picture.",
   energy: "Adds small changes in framing at cuts. Punchy also shortens pauses between words.",
 } as const;

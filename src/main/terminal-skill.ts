@@ -11,7 +11,7 @@ const body = (agent: "Claude Code" | "Codex") => `${SKILL_MARKER}
 precut is a pre-editor on this Mac. It reads a folder of raw footage (clips, transcripts, best takes), suggests ideas, cuts first edits and exports them, as an MP4 or a timeline for DaVinci Resolve, Premiere Pro, Final Cut Pro or CapCut. You drive it through the \`precut\` MCP server ${agent} has connected, or the \`precut\` command in the terminal. Both do the same things.
 
 ## When to use it
-The person mentions footage, a shoot, clips, a reel, a short, a video edit, captions, a look or an export of their own video.
+The person mentions footage, a shoot, clips, a reel, a short, a video edit, captions, colour or an export of their own video.
 
 ## How to work
 1. Find the shoot. \`list_shoots\` (or \`precut shoots\`) lists the shoots precut knows. A new folder of footage is added with \`add_shoot\` (\`precut add <folder>\`); reading it takes a while, so check \`shoot_progress\` and tell the person what is happening instead of waiting silently.
@@ -24,10 +24,12 @@ The person mentions footage, a shoot, clips, a reel, a short, a video edit, capt
 ## Taste
 - Do what the person asks, fully. When you add anything they didn't ask for, use precut's tools with intent: each one should do a job you can name (stop the scroll, land the point, carry a cut, lift the energy), and the amount should match the video (a calm vlog wants few, a fast tip or a launch can carry more). Don't add something just because precut can.
 
+- Words: say "colour" for the grade of a video (the Colour panel, its styles, \`set_look\`, \`set_clip_look\`) and "look" only for a scene's background (\`get_scene_look\`, \`set_scene_look\`).
+
 ## Safe defaults
 - precut never deletes or moves footage and never touches originals. Every change to an edit saves a new version, so it can always be undone. Say which version you made.
 - One writer at a time: while the precut app has a shoot open, changes to it from here are refused. Reads still work. If a change is refused, ask the person to close that shoot in the app.
-- Ideas, first edits and some edit tools call the AI the person chose in precut, on their own plan. Reading, format, look and export do not. If precut says no AI is chosen, tell them they can add one in precut's Settings; everything else still works.
+- Ideas, first edits and some edit tools call the AI the person chose in precut, on their own plan. Reading, format, colour and export do not. If precut says no AI is chosen, tell them they can add one in precut's Settings; everything else still works.
 - Don't invent facts about the footage. Read the transcript or the clip first.
 - Export only when asked, or when the person asked for a finished video.
 

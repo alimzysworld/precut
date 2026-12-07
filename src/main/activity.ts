@@ -501,7 +501,7 @@ export function activityNotificationBody(activity: Activity): string {
   if (activity.state === "failed") {
     const task = ({ titles: "titles", finish: "finishing the cut", render: "rendering the video", export: "the export",
       process: "processing the shoot", judge: "checking takes", ideas: "finding ideas", cut: "the cut", edit: "the edit",
-      setup: "setup", looks: "the look previews" } as const)[activity.kind];
+      setup: "setup", looks: "the style previews" } as const)[activity.kind];
     return `Couldn't finish ${task}: ${activity.note ?? "Try again."}`;
   }
   if (activity.kind === "render") return activity.label === "Rendering finished video" ? "Your video is ready to watch"
@@ -514,6 +514,6 @@ export function activityNotificationBody(activity: Activity): string {
   if (activity.kind === "finish") return `${activity.label.replace(/^Finishing /, "")} is ready to watch`;
   if (activity.kind === "edit") return "Your cut has been updated";
   if (activity.kind === "judge") return "Your takes are ready";
-  if (activity.kind === "looks") return "Your look previews are ready";
+  if (activity.kind === "looks") return "Your style previews are ready";
   return `${activity.label.replace(/^Processing /, "")} is ready`;
 }

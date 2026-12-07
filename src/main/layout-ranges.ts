@@ -1,3 +1,5 @@
+import { normalizePieceLook } from '../shared/grade-math';
+import { validTransform } from '../shared/clip-transform';
 import type { Clip, CutEdit, DraftPiece, LayoutChoice } from '../shared/schema';
 import { LAYOUTS, LAYOUT_TRANSITION_S, isLayoutCamera, layoutMorph, clamp, cleanBox, layoutAt, migrateLayouts, phoneRatio, replaceLayoutRange, sourceStart, type Box, type LayoutBackground } from '../shared/layout-presets';
 import { clipDimensions, mediaUrl } from '../shared/media';
@@ -81,7 +83,8 @@ export function validateScene(value:LayoutChoice,record:StoredVersion,s:number,e
     const clip=shoot.clips.find(c=>c.id===selected!.clipId);
     const loop=key==='a'?out.screenLoop:undefined;
     if(!clip||!(loop?ready(clip)&&loop.e<=clip.meta!.durationS&&selected.s>=loop.s&&selected.s<loop.e:out.followCamera&&key==='b'?ready(clip):fits(clip,selected)))throw new Error('Choose a ready source with enough picture for this range.');
-    out.sources![key]={...selected};
+    if(selected.transform !== undefined && !validTransform(selected.transform))throw new Error('Choose a valid transform. Keep some picture after cropping.');
+    out.sources![key]={...selected,...(selected.look === undefined ? {} : {look:normalizePieceLook(selected.look)})};
   }
   // A bubble is round in output pixels, including custom boxes.
   if(out.boxes)for(const key of ['a','b'] as const){const b=out.boxes[key];if(b?.circle){const ar=record.assembly.template.width/record.assembly.template.height;const w=clamp(b.w,Math.max(.04,.04/ar),Math.min(1,1/ar));out.boxes[key]=cleanBox({...b,w,h:w*ar});}}
@@ -144,7 +147,8 @@ export function scenePictures(pictures:DraftPiece[],record:Pick<StoredVersion,'l
         const cycle=loop?Math.floor((ref.s+s-sourceScene.s!-loop.s+1e-7)/(loop.e-loop.s)):0;
         const loopStart=loop?ref.s+s-sourceScene.s!-cycle*(loop.e-loop.s):0;
         const timeMap=follow?span.timeMap:loop?[{t:s,s:loopStart},{t:e,s:loopStart+e-s}]:sourceClock(clocks,shoot,ref,sourceScene,s,e),source=follow?inS:timeMap?.[0].s??ref.s+s-sourceScene.s!;
-        const piece:LayoutPicture={...span,clipId:clip.id,proxy:mediaUrl(shoot.root,'proxies',clip.proxy),layer:layer++ as DraftPiece['layer'],inS:source,timeMap,blur:undefined,layoutRegion:region,layoutCircle:!!region.circle,layoutRadius:at(e).radius,layoutReferenceWidth:width,layoutPhoneAspect:aspect,layoutScreen:true,layoutSlot:key,layoutScene:l,layoutDeparting:entry.departing,
+        const authoredSource=sourceScene.sources?.[entry.sourceSlot];
+        const piece:LayoutPicture={...span,layoutSource:authoredSource,layoutSourceTarget:{s:sourceScene.s!,e:sourceScene.e!,slot:entry.sourceSlot},clipId:clip.id,proxy:mediaUrl(shoot.root,'proxies',clip.proxy),layer:layer++ as DraftPiece['layer'],inS:source,timeMap,blur:undefined,layoutRegion:region,layoutCircle:!!region.circle,layoutRadius:at(e).radius,layoutReferenceWidth:width,layoutPhoneAspect:aspect,layoutScreen:true,layoutSlot:key,layoutScene:l,layoutDeparting:entry.departing,
           layoutBackground:layer===1?l.background:undefined,layoutImage:l.background?.kind==='image'?overlayUrl(shoot.root,l.background.image!):undefined};
         const keys=[...new Set([s,e,...Array.from({length:Math.ceil(Math.min(e-s,LAYOUT_TRANSITION_S)*fps)+1},(_,n)=>Math.min(e,s+n/fps))])].sort((a,b)=>a-b);
         piece.layoutRegionKeys=keys.map(t=>({t,...at(t).box}));

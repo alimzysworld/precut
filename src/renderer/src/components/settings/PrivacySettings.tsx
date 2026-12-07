@@ -4,7 +4,7 @@
 import { SectionHeader } from "../ui";
 import { SettingToggle, usePreferences } from "./shared";
 
-const ON_MAC = ["Your footage, audio and photos: precut reads them, it never uploads them.", "Transcribing speech (the speech model runs on this Mac), previews, looks, sound, editing and exporting."];
+const ON_MAC = ["Your footage, audio and photos: precut reads them, it never uploads them.", "Transcribing speech (the speech model runs on this Mac), previews, colour, sound, editing and exporting."];
 const TO_AI = ["Transcripts with word timings, and clip, folder and shoot names.", "Your notes, brief, skills and words to spell right.", "Edit plans and measurements (lengths, sound levels, shake, colour)."];
 const ELSEWHERE = [
   "First launch: Python from GitHub, Python packages from PyPI and the speech model from Hugging Face, each pinned to the version precut is tested with.",

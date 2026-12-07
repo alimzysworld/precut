@@ -1,6 +1,6 @@
 import { EDIT_PANELS, type EditsPanel } from "../../hooks/useShortcuts";
 import type { Cut,Shoot } from "../../../../shared/schema";
-export const INSPECTOR_TABS = ["Edit", "Look", "Captions", "Sound", "Ask"] as const;
+export const INSPECTOR_TABS = ["Edit", "Colour", "Captions", "Sound", "Ask"] as const;
 export type InspectorTab = typeof INSPECTOR_TABS[number];
 export type ControlEntry = { id: string; tab: InspectorTab; panel: string; label: string; synonyms: string; selector?: string; path: string };
 /** RAIL1: null means the control is not on the rail: Cover opens from the Export sheet. Layout lives in Clips. */
@@ -9,7 +9,7 @@ export function panelForControl(entry: Pick<ControlEntry, "panel" | "tab">): Edi
   // SCRIPT1: the transcript and the voiceover are one Script document.
   if (entry.panel === "transcript" || entry.panel === "voiceover") return "script";
   if (entry.panel === "cover") return null;
-  return entry.tab === "Look" ? "look" : entry.tab === "Captions" ? "captions" : entry.tab === "Sound" ? "sound" : entry.tab === "Ask" ? "ask" : "pace";
+  return entry.tab === "Colour" ? "look" : entry.tab === "Captions" ? "captions" : entry.tab === "Sound" ? "sound" : entry.tab === "Ask" ? "ask" : "pace";
 }
 const entries: ControlEntry[] = [];
 function group(tab: InspectorTab, panel: string, label: string, synonyms = "", controls: [string, string, string?, string?][] = []) {
@@ -30,11 +30,11 @@ group("Edit", "length", "Length", "duration target recut new version", [["Target
 group("Edit", "cuts", "Transitions", "joins whoosh dissolve snap ease zoom whip ramp cut", [["Kind", "Transition kind"], ["Sound", "Transition sound"]]);
 group("Edit", "framing", "Framing", "stabilise stabilize shake lock face steady", [["Mode", "Framing mode"], ["How close", "How close"]]);
 group("Edit", "energy", "Energy", "rhythm subtle punchy");
-group("Look", "histogram", "Histogram", "luma rgb clipping shadows highlights", [["Clipping preview", "Clipping preview"]]);
-group("Look", "look", "Look", "film warm cool soft mono clean preset", [["Families", "Look families"], ["Gallery", "Look gallery"], ["Intensity", "Look intensity"]]);
-group("Look", "adjust", "Adjust", "basics auto warmer cooler brighter darker reset match clips", [["Match all clips", "Match all clips"], ...["Exposure", "Contrast", "Highlights", "Shadows", "Whites", "Blacks", "Temperature", "Tint", "Vibrance", "Saturation"].map(label => [label, label, label === "Vibrance" ? "vibrancy vib" : ""] as [string, string, string])]);
-group("Look", "cover", "Cover", "preview image thumbnail poster cover frame title automatic", [["Use current frame", "Use current frame"], ["Cover title", "Cover title"], ["Back to automatic", "Back to automatic"]]);
-group("Look", "colour", "Colour mixer", "hsl color red orange yellow green aqua blue purple magenta", [["Bands", "Colour bands"], ["Hue", "Hue"], ["Saturation", "Saturation"], ["Luminance", "Luminance"], ["Overview", "Colour overview"]]);
+group("Colour", "histogram", "Histogram", "luma rgb clipping shadows highlights", [["Clipping preview", "Clipping preview"]]);
+group("Colour", "look", "Styles", "film warm cool soft mono clean preset", [["Families", "Style families"], ["Gallery", "Style gallery"], ["Intensity", "Style intensity"]]);
+group("Colour", "adjust", "Adjust", "basics auto warmer cooler brighter darker reset match clips", [["Match all clips", "Match all clips"], ...["Exposure", "Contrast", "Highlights", "Shadows", "Whites", "Blacks", "Temperature", "Tint", "Vibrance", "Saturation"].map(label => [label, label, label === "Vibrance" ? "vibrancy vib" : ""] as [string, string, string])]);
+group("Colour", "cover", "Cover", "preview image thumbnail poster cover frame title automatic", [["Use current frame", "Use current frame"], ["Cover title", "Cover title"], ["Back to automatic", "Back to automatic"]]);
+group("Colour", "colour", "Colour mixer", "hsl color red orange yellow green aqua blue purple magenta", [["Bands", "Colour bands"], ["Hue", "Hue"], ["Saturation", "Saturation"], ["Luminance", "Luminance"], ["Overview", "Colour overview"]]);
 group("Edit", "overlays", "Overlays", "image screenshot picture enter exit corners resize");
 // RAIL1: the footage browser (Recently added, Matches, search) is Clips' Add more.
 group("Edit", "footage", "Footage", "media library browse b-roll broll stills recently added matches add clip insert replace");
@@ -50,7 +50,7 @@ group("Sound", "loudness", "Loudness", "lufs true peak clipping measurement");
 group("Ask", "ask", "Ask", "chat assistant conversation approval steps");
 export const TAB_CONTROLS: Record<InspectorTab, readonly string[]> = {
   Edit: ["transcript", "voiceover", "length", "cuts", "energy", "framing", "overlays"],
-  Look: ["histogram", "look", "adjust", "colour"], Captions: ["captions", "caption-lines"],
+  Colour: ["histogram", "look", "adjust", "colour"], Captions: ["captions", "caption-lines"],
   Sound: ["auto-mix", "audio", "music", "sounds", "loudness"], Ask: ["ask"],
 };
 export function assertUniqueControls() {

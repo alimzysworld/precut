@@ -96,6 +96,10 @@ const pathReady = restoreLoginPath();
 
 const cliIndex = process.argv.indexOf("--cli");
 const headless = cliIndex !== -1 || process.argv.includes("--mcp");
+// A CLI or MCP copy keeps its browser storage apart from the app's. Each Claude session runs its own MCP copy, and the
+// first one to start held the app's Local Storage lock, so the app opened with empty storage and asked for setup again.
+// Settings, shoots and edits stay shared through userData; only Chromium's session folder moves.
+if (headless) app.setPath("sessionData", join(app.getPath("userData"), "headless-session"));
 const cliArgs = cliIndex === -1 ? [] : process.argv.slice(cliIndex + 1);
 if (cliArgs[0] === "") cliArgs.shift(); // the installed shim's sentinel
 const mcpMode = cliArgs[0] === "--mcp" || (cliIndex === -1 && process.argv.includes("--mcp"));
@@ -103,6 +107,18 @@ const mcpMode = cliArgs[0] === "--mcp" || (cliIndex === -1 && process.argv.inclu
 // window, shows windows inactive and unfocusable, never focuses, and keeps frames unthrottled. Unset, nothing changes.
 const qaBackground = process.env["PRECUT_QA_BACKGROUND"] === "1";
 if (headless || qaBackground) app.dock?.hide();
+// A click on precut in the Dock or Finder that lands on a headless copy opens the app. While a CLI or MCP copy runs,
+// the Mac hands a launch of the bundle to that copy, which has no window, so nothing opened. It starts a windowed
+// copy instead; if a windowed precut is already open, that copy's launch brings it forward through second-instance.
+if (headless && app.isPackaged && process.platform === "darwin") {
+  let handedAt = 0;
+  app.on("activate", () => {
+    if (Date.now() - handedAt < 3_000) return;  // one launch per click, however many activations the Mac sends
+    handedAt = Date.now();
+    const bundle = resolvePath(process.execPath, "../../..");  // precut.app/Contents/MacOS/precut → precut.app
+    execFile("/usr/bin/open", ["-n", bundle], error => { if (error) reportRuntimeFailure("Opening precut from a headless copy", error); });
+  });
+}
 // Every window the app creates (secondary ones too) is invisible, click-through and unfocusable before it can show.
 if (qaBackground) app.on("browser-window-created", (_event, created) => makeInvisibleForQa(created));
 // FIX2: one precut per Mac account. A second launch brings this window forward, opening the shoot folder it was

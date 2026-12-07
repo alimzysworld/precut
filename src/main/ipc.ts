@@ -355,16 +355,16 @@ export function registerIpc(): void {
       // A fading or hidden editor must not start gallery work on Footage.
       const edit = openEdit(event.sender.getURL());
       if (!edit && isSetupPreview(event.sender.getURL())) return (fn as (...a: unknown[]) => unknown)(...args);
-      if (!edit || edit.root !== args[0]) throw new Error("Open this edit in Edits to preview its looks.");
+      if (!edit || edit.root !== args[0]) throw new Error("Open this edit in Edits to preview its styles.");
       // ARCH2: a title needs the head of a log, not its history.
       const cut = await import("./cut-storage").then(m => m.readLogHead(cutFile(edit.root, edit.cutId))).catch(() => null) as unknown as { title?: string; versions: { version: number; title: string }[] } | null ?? await readCut(edit.root, edit.cutId);
       const version = cut.versions.find(value => value.version === edit.version) ?? cut.versions.at(-1);
       const title = cut.title || version?.title;
-      if (!title) throw new Error("Open a saved edit to preview its looks.");
+      if (!title) throw new Error("Open a saved edit to preview its styles.");
       const current = openEdit(event.sender.getURL());
       if (!current || current.root !== edit.root || current.cutId !== edit.cutId || current.version !== edit.version) throw new Error("The selected edit changed.");
       return runActivity({ kind: "looks", root: edit.root, target: { cutId: edit.cutId, version: version?.version, clipId: String(args[1]) },
-        label: `Preparing look previews for ${title}`, cancelable: true }, () => (fn as (...a: unknown[]) => Promise<unknown>)(...args), { groupChildren: true, renderLane: "background" });
+        label: `Preparing style previews for ${title}`, cancelable: true }, () => (fn as (...a: unknown[]) => Promise<unknown>)(...args), { groupChildren: true, renderLane: "background" });
     });
   }
 }

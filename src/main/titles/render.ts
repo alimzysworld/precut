@@ -16,6 +16,9 @@ import { asideAt, captionAsides, fullSpans, hiddenUnderFull, type AsideSpan } fr
 export interface TitleRenderOptions {
   width: number;
   height: number;
+  /** Original design canvas, for pixel-based graphics and layout margins. */
+  designWidth?: number;
+  designHeight?: number;
   fps: number;
   durationS: number;
   layer: "front" | "behind" | "all";
@@ -236,6 +239,7 @@ export function titleStream(track: TitleTrack, options: TitleRenderOptions, dire
   // CAP4: revision 7: caption accent forms, Big lines, Fade and the optional text effects draw here now.
   // LOOK1: revision 8: a word scene can draw a picture from the shoot under its words (its look); none is reused.
   const identity = hash({ revision: 8, design, width: options.width, height: options.height,
+    designWidth: options.designWidth, designHeight: options.designHeight,
     fps: options.fps, layer: options.layer, assets, overlays: options.overlays });
   const profile = { frames: count, empty: frames - count, captures: 0, hits: 0, reused: 0, stale: 0, graphicStale: 0, captureMs: 0, cacheMs: 0 };
   const enable = spans.map(s => `gte(n,${s.start - first})*lt(n,${s.end - first})`).join('+') || '0';

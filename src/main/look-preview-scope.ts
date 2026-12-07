@@ -15,7 +15,7 @@ export function isSetupPreview(url: string): boolean {
 }
 export function staleLookWork(activity: Activity, urls: string[]): boolean {
   if (activity.state !== "running" || activity.kind !== "looks" || !activity.root ||
-    !/^(Preparing look previews|Measuring clip colour)/.test(activity.label)) return false;
+    !/^(Preparing (look|style) previews|Measuring clip colour)/.test(activity.label)) return false;
   return !urls.some(url => {
     if (!activity.target?.cutId && isSetupPreview(url)) return true;
     const edit = openEdit(url);

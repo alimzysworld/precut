@@ -38,7 +38,7 @@ export interface Look {
 }
 
 export const LOOK_KINDS: LookBgKind[] = ["shot", "gradient", "design", "image", "colour"];
-export const LOOK_KIND_NAMES: Record<LookBgKind, string> = { shot: "From the shot", gradient: "Gradient", design: "Designed", image: "Image", colour: "Colour" };
+export const LOOK_KIND_NAMES: Record<LookBgKind, string> = { shot: "From the shot", gradient: "Gradient", design: "Designed", image: "Image", colour: "Solid" };
 export const GRADIENT_TYPES: GradientType[] = ["linear", "radial", "mesh"];
 export const LOOK_CASES: LookCase[] = ["lower", "as said", "upper"];
 export const LOOK_FONTS = ["Outfit", "Inter Display", "Montserrat", "Poppins", "Bebas Neue", "Archivo Black", "Caveat"] as const;

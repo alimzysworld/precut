@@ -193,7 +193,7 @@ export async function readAskTool(root: string, name: string, args: Args): Promi
       frames.push({ requestedS: t, clipId: clipId!, sourceS, full, data: (await fs.readFile(full)).toString("base64") });
     }
     const result = () => ({ content: [
-      { type: "text", text: JSON.stringify({ clock: args.clipId ? "source seconds" : "reel seconds", note: "Cached source pictures, before looks, captions, layouts or compositing. If tiny=true, request fewer stills for more detail.",
+      { type: "text", text: JSON.stringify({ clock: args.clipId ? "source seconds" : "reel seconds", note: "Cached source pictures, before colour, captions, layouts or compositing. If tiny=true, request fewer stills for more detail.",
         frames: frames.map(({ data: _data, full: _full, ...frame }) => frame) }) },
       ...frames.map(frame => ({ type: "image", mimeType: "image/jpeg", data: frame.data })),
     ] });

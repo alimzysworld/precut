@@ -6,7 +6,7 @@ import type { Api, Preferences, Shoot, Stage, Template, Skill, Cut, CutVersion, 
 import { mediaUrl } from "../../shared/media";
 
 export const FIXTURE_ROOT = "sample-shoot";
-export const GROWTH_ROOT = "growth-night-b-roll";
+export const GROWTH_ROOT = "event-b-roll";
 
 type ProgressEvent = { root: string; clipId: string; stage: Stage; pct: number };
 type ProgressCb = (e: ProgressEvent) => void;
@@ -272,7 +272,7 @@ If there is music, keep it under my voice and never over it. The words do the wo
       const now = Date.now(), ago = (min: number) => new Date(now - min * 60_000).toISOString();
       const base: ShootSummary[] = [
         { root: FIXTURE_ROOT, name: "sample shoot", online: true, status: "edits", thumb: frameSrc(FIXTURE_ROOT, "frames/clip-1/0.jpg"), clipCount: 113, ideaCount: 5, cutCount: 5, lastActivityAt: ago(2), progressPct: null },
-        { root: GROWTH_ROOT, name: "growth night b-roll", online: true, status: "processing", thumb: null, clipCount: 16, ideaCount: 0, cutCount: 0, lastActivityAt: ago(1), progressPct: 42 },
+        { root: GROWTH_ROOT, name: "event b-roll", online: true, status: "processing", thumb: null, clipCount: 16, ideaCount: 0, cutCount: 0, lastActivityAt: ago(1), progressPct: 42 },
         { root: "/Volumes/T7/product demo", name: "product demo", online: false, status: "offline", thumb: null, clipCount: 72, ideaCount: 3, cutCount: 0, lastActivityAt: ago(60 * 26), progressPct: null },
       ];
       const wait: ShootSummary[] = waitStage() ? [{ root: WAIT_ROOT, name: "b-roll test", online: true, status: "processing", thumb: frameSrc(WAIT_ROOT, "frames/clip20260831_0993_3.jpg"), clipCount: 16, ideaCount: waitPlan().ideas, cutCount: 0, lastActivityAt: ago(0), progressPct: null }] : [];
@@ -300,7 +300,7 @@ If there is music, keep it under my voice and never over it. The words do the wo
       if (root === WAIT_ROOT) return { ...(await fetchFixtureShoot()), root: WAIT_ROOT, name: "b-roll test" };
       if (root === GROWTH_ROOT) {
         if (!fakeShoots.has(GROWTH_ROOT)) {
-          fakeShoots.set(GROWTH_ROOT, makeProcessingShoot(GROWTH_ROOT, "growth night b-roll", 16));
+          fakeShoots.set(GROWTH_ROOT, makeProcessingShoot(GROWTH_ROOT, "event b-roll", 16));
         }
         return fakeShoots.get(GROWTH_ROOT) ?? null;
       }

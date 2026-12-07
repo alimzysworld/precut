@@ -1,3 +1,4 @@
+import {hasSourceDiffusion} from './layout-source';
 // AV1 (stage 1): one decision and one composition plan for the Apple player.
 // The Chrome viewer (LivePlayer, liveTimeline, liveMix) stays the source of
 // truth for what plays when. This module only reads a DraftTimeline and its
@@ -91,6 +92,7 @@ export function applePlayerDecision(timeline: DraftTimeline, input: AppleEligibi
   if (!input.appleEnabled) return chrome(APPLE_OFF_REASON);
   // AV2: the Look (grade, balances, LUT, grain, detail, vignette) plays in the Apple compositor.
   const pieces = timeline.pieces ?? [];
+  if(hasSourceDiffusion(pieces))return chrome("Standard player for independent layout-source diffusion");
   if (!pieces.some(p => p.layer === 0 && p.endS > p.startS)) return chrome(APPLE_EMPTY_REASON);
   for (const piece of pieces) {
     if (piece.clipId && !piece.proxy) return chrome(APPLE_PREVIEW_REASON);

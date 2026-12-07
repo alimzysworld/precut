@@ -111,6 +111,27 @@ function snap(t: number, points: Snap[], words: SceneWord[], fps: number, label:
   if (Math.abs(to.t - t) >= F) notes.push(`Moved the ${label} from ${r2(t)} s to ${r2(to.t)} s, on ${to.what}${inside ? `, so it doesn't cut ${quote(inside.text)} in half` : ""}.`);
   return onFrame(to.t);
 }
+/** A cutaway's in and out on the snap grid. When snapping the out outward would pass the cap (a 4.0 s span snapped
+ * to a word edge at 4.03 s), it snaps inward instead, to the nearest edge that keeps the scene inside it. */
+export function snapCutaway(s0: number, e0: number, length: number, beats: number[], words: SceneWord[], fps: number, notes: string[] = []): { s: number; e: number } {
+  const points = snapPoints(beats, words), onFrame = (x: number) => Math.round(x * fps) / fps;
+  const s = snap(s0, points, words, fps, "start", notes), said: string[] = [];
+  let e = snap(Math.min(e0, length), points, words, fps, "end", said);
+  if (e - s > SCENE_LENGTH.max + 1e-6) {
+    const cap = s + SCENE_LENGTH.max, inward = points.filter(p => onFrame(p.t) - s <= SCENE_LENGTH.max + 1e-6 && onFrame(p.t) - s >= SCENE_LENGTH.min - 1e-6);
+    const asked: string[] = [], target = Math.min(e0, length, cap);
+    let back = snap(target, inward, words, fps, "end", asked);
+    if (back - s > SCENE_LENGTH.max + 1e-6) {
+      // No edge near inside the cap: its last whole frame, or the start of the word that frame falls in (never mid-word).
+      const last = Math.floor(cap * fps + 1e-6) / fps, word = midWord(last, words, 1 / fps);
+      back = word ? onFrame(word.s) : last; asked.length = 0;
+      if (Math.abs(back - target) >= 1 / fps) asked.push(`Moved the end from ${r2(target)} s to ${r2(back)} s${word ? `, the start of ${quote(word.text)}` : ""}, so the scene stays within ${SCENE_LENGTH.max} seconds.`);
+    }
+    if (back - s <= SCENE_LENGTH.max + 1e-6 && back - s >= SCENE_LENGTH.min - 1e-6) { e = back; said.length = 0; said.push(...asked); }
+  }
+  notes.push(...said);
+  return { s, e };
+}
 
 // ---- his words: every element is words he says, in order, in the span (or the phrase a pause follows)
 
@@ -281,11 +302,11 @@ async function buildScene(root: string, record: StoredVersion, request: SceneReq
   } else if (request.span && Number.isFinite(request.span.s) && Number.isFinite(request.span.e) && request.span.e > request.span.s) ({ s: s0, e: e0 } = request.span);
   else throw new Error("Give the scene a span: {s, e} in reel seconds, or a phrase he says.");
   if (s0 < 0 || s0 >= length) throw new Error(`The edit is ${length.toFixed(1)} seconds long. Choose a time inside it.`);
-  const points = snapPoints(beats, words);
-  // A pause splits his voice in the gap before its start, so it never starts on the start of his next word (a tie or a
-  // nearer word start was snapped there and then refused as "between his words").
-  let s = snap(s0, mode === "pause" ? points.filter(p => !p.what.startsWith("the start of")) : points, words, fps, "start", notes), e: number;
+  let s: number, e: number;
   if (mode === "pause") {
+    // A pause splits his voice in the gap before its start, so it never starts on the start of his next word (a tie or
+    // a nearer word start was snapped there and then refused as "between his words").
+    s = snap(s0, snapPoints(beats, words).filter(p => !p.what.startsWith("the start of")), words, fps, "start", notes);
     // The pause's length, on the beat grid near it (half beats), then the frame grid.
     const beat = beatLength(beats, s), asked = clamp(e0 - s0, SCENE_LENGTH.min, SCENE_LENGTH.max);
     const onGrid = beats.length >= 2 ? Math.max(1, Math.round(asked / (beat / 2))) * beat / 2 : asked;
@@ -294,7 +315,7 @@ async function buildScene(root: string, record: StoredVersion, request: SceneReq
     if (Math.abs(P - (e0 - s0)) >= F) notes.push(`The pause is ${r2(P)} s (${r2(P / beat)} beats), on the music's grid and whole frames.`);
     e = s + P;
   } else {
-    e = snap(Math.min(e0, length), points, words, fps, "end", notes);
+    ({ s, e } = snapCutaway(s0, e0, length, beats, words, fps, notes));
     if (e - s < SCENE_LENGTH.min - 1e-6 || e - s > SCENE_LENGTH.max + 1e-6) throw new Error(`A scene runs ${SCENE_LENGTH.min} to ${SCENE_LENGTH.max} seconds; this one would be ${r2(e - s)} s.`);
     if (e > length + 1e-6) e = Math.floor(length * fps) / fps;
   }

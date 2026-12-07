@@ -1,9 +1,9 @@
+import { hasSourceDiffusion, pictureLook } from '../shared/layout-source';
 import { clipTransformGraph, clipTransformMorphGraph, transformAspects } from './transform-render';
 import { canVideoToolboxDecode } from './video-decode';
 import { finishingRaster, morphRaster, rasterFilter, regionFraming } from './finish-raster';
 import { musicStems, pieceSoundSettings, STEM_NAMES } from './stem-mix';
 import { musicDuckKeys, stemDuckKeys } from '../shared/music-duck';
-import { balancedLook } from "../shared/clip-balance";
 import { clipDuckDb, cutMusicKeys } from './music-duck';
 import { musicDuckFilter } from '../shared/music-duck';
 import { attachedClipSounds, audibleClipBleeps } from './clip-sound';
@@ -52,10 +52,12 @@ import { currentActivity, runActivity, threads } from "./activity";
 import { gradeFilter, neutralGrade, gradeForLook, gradeForPiece, cameraConversionFilter, pieceGradeFilter } from "./grade";
 import { DEFAULT_AUDIO_FINISH, normalizeAudio, voiceFilter, prepareVoicePiece, loudnessFilter, measureLoudness, type PreparedVoice, type LoudnessMeasurement } from "./audio";
 import { measureSourceAudio } from "./voice-isolation";
-import { planFx, joinChoices, fxPictures, fxSetpts, fxAudioSegments, matchComposes, type FxItem, type FxPlan, type FxVersion, type MatchedFraming } from "./edits-fx";
+import { planFx, joinChoices, fxPictures, fxSetpts, fxAudioSegments, matchComposes, mapSource, type FxItem, type FxPlan, type FxVersion, type MatchedFraming } from "./edits-fx";
+import { joinFacePair, sourceFrame } from "./join-faces";
 import { soundDuration } from "./sfx";
 import { prepareDesignSounds, type PreparedEffect } from "./sound-design";
 import { renderTitleTrack, titleStream } from "./titles/render";
+import { finishedFrame, finishedSources } from './finished-frame';
 
 /**
  * H.264 settings for the compositor's video. The finished file (`full`) is constant quality: VideoToolbox sets the
@@ -122,8 +124,13 @@ function faceAt(clip: Clip, t: number): SubjectSample | undefined {
   return kind === "face" ? p : { ...p, y: p.y - p.h * .35, w: p.w * .6, h: p.h * .32 };
 }
 
+/** FACE1b: how long an eased face match takes to settle back into the shot's own framing (seconds, smoothstep). 1 Nov:
+ * 1.5 s (FACE1 settled in 0.6 s). Snap holds the matched framing instead. */
+export const FACE_MATCH_SETTLE_S = 1.5;
+
 /** Match consecutive talking cuts, including filler edits. B-roll and gaps
- * break the run. Geometry stays inside the original frame, without a model. */
+ * break the run. Geometry stays inside the original frame, without a model. FACE1b: the faces on the join's own two
+ * frames when both are measured (join-faces.ts), else the face track between its samples. */
 export function cutFraming(cuts: CutItem[], fps: number, out: { w: number; h: number }, energy: Energy = "subtle", faceMatch: CutVersion["faceMatch"] = "ease"): (CutFraming | undefined)[] {
   const beats = energyBeats(cuts, fps), plans: (CutFraming | undefined)[] = [];
   cuts.forEach((cut, i) => {
@@ -137,14 +144,15 @@ export function cutFraming(cuts: CutItem[], fps: number, out: { w: number; h: nu
     if (faceMatch === "off" || out.h <= out.w || !plan.crop || !oldPlan || !previous?.seg || cut.seg.lineIndex === null || previous.seg.lineIndex === null) return;
     const oldStart = previous.inFrames / (previous.clipFpsR.num / previous.clipFpsR.den);
     const last = Math.max(0, (previous.durTimelineFrames - 1) / fps);
-    const a = faceAt(previous.seg.clip, oldStart + last), b = faceAt(cut.seg.clip, start), old = framingRectAt(oldPlan, last);
+    const exact = joinFacePair(previous, oldStart + last, cut, start);
+    const a = exact?.a ?? faceAt(previous.seg.clip, oldStart + last), b = exact?.b ?? faceAt(cut.seg.clip, start), old = framingRectAt(oldPlan, last);
     if (!a || !b || !old) return;
     const oldMeta = previous.seg.clip.meta!, meta = cut.seg.clip.meta!;
     const screenX = (a.x * oldMeta.width - old.x) / old.w, screenY = (a.y * oldMeta.height - old.y) / old.h;
     const desiredH = b.h * meta.height / (a.h * oldMeta.height / old.h);
     const h = bounded(desiredH, Math.min(plan.crop.h, out.h / 1.5), plan.crop.h), w = h * out.w / out.h;
     plan.match = { from: { x: bounded(b.x * meta.width - screenX * w, 0, meta.width - w),
-      y: bounded(b.y * meta.height - screenY * h, 0, meta.height - h), w, h }, duration: faceMatch === "snap" || energy === "off" ? 0 : .6 };
+      y: bounded(b.y * meta.height - screenY * h, 0, meta.height - h), w, h }, duration: faceMatch === "snap" || energy === "off" ? 0 : FACE_MATCH_SETTLE_S };
   });
   return plans;
 }
@@ -161,15 +169,9 @@ export function matchedFraming(cuts: CutItem[], plans: (CutFraming | undefined)[
   };
 }
 
-/** Select matching per spine join, leaving transcript sub-item joins intact. */
-export function joinFraming(cuts: CutItem[], fps: number, out: { w: number; h: number }, energy: Energy,
-  version: FxVersion & Pick<CutVersion, "framing"> = {}, motions = new Map<string, import("./motion").MotionAnalysis>(), reference = out) {
+/** Each cut's face match mode: the edit's own inside a piece, the join's choice between pieces. */
+function joinModes(cuts: CutItem[], version: FxVersion): ("off" | "snap" | "ease")[] {
   const choices = joinChoices(cuts, version);
-  const modes = new Map<string, (CutFraming | undefined)[]>();
-  const plansFor = (mode: "off" | "snap" | "ease") => {
-    if (!modes.has(mode)) modes.set(mode, framingPlans({ plan: cutFraming, at: framingRectAt }, cuts, fps, out, energy, mode, version, motions, reference));
-    return modes.get(mode)!;
-  };
   let j = 0;
   return cuts.map((cut, i) => {
     let mode = version.faceMatch ?? "ease";
@@ -177,8 +179,38 @@ export function joinFraming(cuts: CutItem[], fps: number, out: { w: number; h: n
       const kind = choices[j++].choice.kind;
       mode = kind === "snap" || kind === "ease" ? kind : "off";
     }
-    return plansFor(mode)[i];
+    return mode;
   });
+}
+
+/** Select matching per spine join, leaving transcript sub-item joins intact. */
+export function joinFraming(cuts: CutItem[], fps: number, out: { w: number; h: number }, energy: Energy,
+  version: FxVersion & Pick<CutVersion, "framing"> = {}, motions = new Map<string, import("./motion").MotionAnalysis>(), reference = out) {
+  const modes = new Map<string, (CutFraming | undefined)[]>();
+  const plansFor = (mode: "off" | "snap" | "ease") => {
+    if (!modes.has(mode)) modes.set(mode, framingPlans({ plan: cutFraming, at: framingRectAt }, cuts, fps, out, energy, mode, version, motions, reference));
+    return modes.get(mode)!;
+  };
+  return joinModes(cuts, version).map((mode, i) => plansFor(mode)[i]);
+}
+
+/** FACE1b: the source frames the face-matched joins read (join-faces.ts joinFacePair). For each join that can match (both
+ * sides talking, face match on for it, a vertical frame): the outgoing piece's last frame and the incoming piece's first,
+ * on the cut list's clock (cutFraming) and on the retimed clock (fxPictures); the two differ only where a piece is retimed. */
+export function joinFaceFrames(cuts: CutItem[], fps: number, out: { w: number; h: number }, version: FxVersion): { cut: CutItem; n: number }[] {
+  if (out.h <= out.w) return [];
+  const modes = joinModes(cuts, version), items = planFx(cuts, fps, version).items, wanted: { cut: CutItem; n: number }[] = [];
+  const rate = (cut: CutItem) => cut.clipFpsR.num / cut.clipFpsR.den;
+  cuts.forEach((cut, i) => {
+    const previous = cuts[i - 1];
+    if (!i || modes[i] === "off" || !cut.seg || !previous?.seg || cut.seg.lineIndex === null || previous.seg.lineIndex === null) return;
+    const outS = [previous.inFrames / rate(previous) + Math.max(0, (previous.durTimelineFrames - 1) / fps)], inS = [cut.inFrames / rate(cut)];
+    const item = items[i], before = items[i - 1];
+    if (item && before && !item.reverse && !before.reverse) { outS.push(mapSource(before.timeMap, item.startS - 1 / fps)); inS.push(mapSource(item.timeMap, item.startS)); }
+    for (const s of outS) wanted.push({ cut: previous, n: sourceFrame(previous, s) });
+    for (const s of inS) wanted.push({ cut, n: sourceFrame(cut, s) });
+  });
+  return wanted;
 }
 
 // Render the same rect as framingRectAt. A maximal aspect crop supplies enough
@@ -722,7 +754,7 @@ export async function cachedDraftSound(root: string, cuts: CutItem[], opts: Fini
     if (notes && arrangementKey) { const note = (await (await import('./music-arrange')).readMusicArrangement(root,arrangeRecord,fx))?.storyNote; if (note) notes.add(note); }
     return file;
   };
-  const key = digest({ revision: 6, arrangementKey, clipSoundDefaultOn:opts.version.clipSoundDefaultOn,laneLevels:opts.version.laneLevels,laneMuted:opts.version.laneMuted,clipSoundMuted:opts.version.clipSoundMuted,pieceFx:opts.version.pieceFx,attached:opts.reel?.broll, voiceover: opts.version.voiceover, audio: opts.version.audio, music, sfx: opts.version.sfx, bleeps: opts.version.bleeps,
+  const key = digest({ revision: 7, arrangementKey, clipSoundDefaultOn:opts.version.clipSoundDefaultOn,laneLevels:opts.version.laneLevels,laneMuted:opts.version.laneMuted,clipSoundMuted:opts.version.clipSoundMuted,pieceFx:opts.version.pieceFx,attached:opts.reel?.broll, voiceover: opts.version.voiceover, audio: opts.version.audio, music, sfx: opts.version.sfx, bleeps: opts.version.bleeps,
     items: fx.items, joins: fx.joins.map(j => ({ atS: j.atS, sound: j.choice.sound })), duration: fx.durationS,
     cuts: cuts.map(c => ({ in: c.inFrames, out: c.outFrames, fps: c.clipFpsR, length: c.durTimelineFrames,
       seg: c.seg && { line: c.seg.lineIndex, words: c.seg.speechWords, file: c.seg.clip.file, sound: c.seg.clip.sound, meta: c.seg.clip.meta, transcript: c.seg.clip.transcript } })),
@@ -1040,14 +1072,16 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
   currentActivity()?.signal.throwIfAborted();
   if (!cuts.length || !opts.name || path.basename(opts.name) !== opts.name) throw new Error("Invalid finishing cut or output name.");
   const { width, height, fps } = opts.template;
-  if (opts.version.titles || opts.version.bleeps?.length || opts.version.lowerThirds?.length || opts.version.layouts?.some(l => l?.kind === 'title')) opts = { ...opts, version: { ...opts.version, titles: presentTitles(opts.version, cuts, fps) } };
   if (![width, height, fps].every(n => Number.isFinite(n) && n > 0)) throw new Error("Invalid finishing frame shape.");
-  // Full size follows Settings > Output (1080 means 1080x1920 for 9:16), never above the template.
-  // A 4K vertical from 4K landscape would need a 1.8x upscale, which makes the crop fall back to bars.
-  const shortSide = opts.full ? Math.min(Math.min(width, height), (await getPreferences()).output.height) : 0;
-  const fullScale = shortSide / Math.min(width, height);
-  const w = opts.full ? Math.round(width * fullScale / 2) * 2 : 960;
-  const h = opts.full ? Math.round(height * fullScale / 2) * 2 : Math.round(w * height / width / 2) * 2;
+  // FACE1b: the faces on the matched joins' own frames, measured if the shoot has not yet (waited for), so the export frames
+  // each join on the numbers the draft shows.
+  await (await import("./join-faces-measure")).loadJoinFaces(root, joinFaceFrames(cuts, fps, { w: width, h: height }, opts.version), true);
+  if (opts.version.titles || opts.version.bleeps?.length || opts.version.lowerThirds?.length || opts.version.layouts?.some(l => l?.kind === 'title')) opts = { ...opts, version: { ...opts.version, titles: presentTitles(opts.version, cuts, fps) } };
+  const preferences = await getPreferences();
+  const delivery = finishedFrame(opts.template, preferences.output.height, finishedSources(cuts,
+    (opts.reel?.broll ?? []).map(o => o.seg.clip), opts.version.assembly?.shoot.clips ?? [], opts.version));
+  const w = opts.full ? delivery.w : 960;
+  const h = opts.full ? delivery.h : Math.round(w * height / width / 2) * 2;
   // TRK2: a locked clip's track is read first (tracked again if the cache was cleared, waited for): never a lock dropped.
   if (opts.version.pieceFx?.some(f => f?.lock)) await (await import('./tracking/lock')).loadLockTracks(root, opts.version.pieceFx, cuts.flatMap(c => c.seg ? [c.seg.clip] : []), true);
   const fx = planFx(cuts, fps, opts.version), out = { w, h }, duration = fx.durationS;
@@ -1068,9 +1102,11 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
   if (soundPromise) soundPromise.catch(() => { /* surfaced where it is awaited */ });
   mark("soundMs");
   if (!opts.still) currentActivity()?.stage?.("picture", 0, { doneS: 0, lengthS: duration });
-  const reference = framingReference(opts.template, (await getPreferences()).output.height);
+  // Plan in the design frame, then rasterise those same source rectangles at
+  // delivery size. A larger export must not cancel a punch or switch a crop to fit.
+  const reference = framingReference(opts.template, preferences.output.height);
   const motions = await framingMotion(root, [...cuts, ...(opts.reel?.broll ?? []).map(o => ({ piece: o.voiceIndex, seg: o.seg }))], opts.version);
-  const energy = opts.version.energy ?? "subtle", beats = energyBeats(cuts, fps), plans = joinFraming(cuts, fps, opts.version.layouts?.some(Boolean) ? reference : out, energy, opts.version, motions, reference);
+  const energy = opts.version.energy ?? "subtle", beats = energyBeats(cuts, fps), plans = joinFraming(cuts, fps, opts.full || opts.version.layouts?.some(Boolean) ? reference : out, energy, opts.version, motions, reference);
   const fxPictures = renderFxPictures(cuts, fps, plans, fx);
   const angleFrames = opts.version.angleCuts?.length && opts.version.assembly ? anglePictures(fxPictures, { ...opts.version, assembly: opts.version.assembly }, motions, reference) : [];
   // TRK1b: pinned graphics and titles follow their thing through the export's own pictures (the same pinAt the viewers
@@ -1095,6 +1131,7 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
   });
   const audio = normalizeAudio({ ...DEFAULT_AUDIO_FINISH, ...opts.version.audio });
   const grade = opts.version.grade ?? gradeForLook("unknown", (await getPreferences()).look);
+  const sourceDiffusion=hasSourceDiffusion(layoutFrames);
   const cache = path.join(root, ".sidething", "finish-cache");
   const directory = path.join(root, ".sidething", opts.full ? "finished" : "precuts");
   await fs.mkdir(cache, { recursive: true }); await fs.mkdir(directory, { recursive: true });
@@ -1183,8 +1220,10 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
   // shape, layers and the renderer revision all participate in invalidation.
   const { stdout: encoder } = await promisify(execFile)(tool("ffmpeg"), ["-version"],
     { timeout: 10_000, signal: currentActivity()?.signal, killSignal: "SIGKILL" });
-  const inputs = { revision: audio.auto === false ? 12 : 13, pictureDecodeRevision: 2, postGradeRevision: 3, ...(opts.version.pieceFx?.some(fx=>fx?.transform)?{transformRevision:2}:{}), fx, fxPlans, plans, framing: opts.version.framing, pieceFx: opts.version.pieceFx, motions: [...motions], energy, faceMatch: opts.version.faceMatch ?? "ease", music, encoder, platform: process.platform, arch: process.arch,
+  const inputs = { revision: audio.auto === false ? 13 : 14, pictureDecodeRevision: 2, postGradeRevision: 3, ...(opts.version.pieceFx?.some(fx=>fx?.transform)?{transformRevision:2}:{}), fx, fxPlans, plans, framing: opts.version.framing, pieceFx: opts.version.pieceFx, motions: [...motions], energy, faceMatch: opts.version.faceMatch ?? "ease", music, encoder, platform: process.platform, arch: process.arch,
     ...(grade.detail?.diffusion || opts.version.pieceFx?.some(fx => fx?.look?.diffusion) ? { diffusionRevision: 2 } : {}),
+    // FACE1b: matched joins frame on their own frames' faces and ease settles over 1.5 s (renders without a matched join keep their key).
+    ...(plans.some(plan => plan?.match) ? { faceMatchRevision: 2 } : {}),
     cuts, template: opts.template, output: out, full: !!opts.full, still: opts.still, reel: opts.reel,
     angleCuts: opts.version.angleCuts ?? [], angleFrames, layouts: opts.version.layouts ?? [], layoutRevision: 7, layoutFrames, overlays: opts.version.overlays ?? [], titles: opts.version.titles ?? null, grade, audio, files: await Promise.all([...files].sort().map(fingerprint)),
     // VO7-11: titles and images are now laid on in bt709 (renders made before are 1.7 levels darker).
@@ -1247,10 +1286,14 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
       const background = piece === undefined || screenRegion ? null : activeBackground(opts.version.pieceFx?.[piece]?.background);
       const prepared = background ? await (await import('./backgrounds')).prepareBackground(root, clip, background, { s: start, e: start + length }) : null;
       const file = prepared ?? pictureFile(clip), sourceStart = prepared ? 0 : start;
-      const transform=!applyClipTransform||piece===undefined?undefined:opts.version.pieceFx?.[piece]?.transform;
+      const settingsPiece = piece === undefined ? undefined : opts.version.assembly && opts.version.angleCuts?.length ? angleFxPiece({...opts.version,assembly:opts.version.assembly},clip.id,piece) : piece;
+      const pieceGrade = gradeForPiece(grade ?? neutralGrade("unknown"), settingsPiece === undefined ? null : pictureLook(opts.version,region??{clipId:clip.id},settingsPiece));
+      const transform=!applyClipTransform?undefined:region?.layoutSource?.transform??(piece===undefined?undefined:opts.version.pieceFx?.[piece]?.transform);
       const finalLabel=outputLabel;
       if(transform)outputLabel+="untransformed";
-      const finishTransform=(shape:{w:number;h:number},aspects?:number[])=>{if(aspects)aspects=transformAspects(aspects,shape.w/shape.h);if(transform)filters.push(...(transform.rotate&&aspects?.some(a=>Math.abs(a-aspects[0])>1e-7)?clipTransformMorphGraph(outputLabel,finalLabel,transform,aspects):clipTransformGraph(outputLabel,finalLabel,transform,shape.w,shape.h,fps,timing?timing.endS-timing.startS:length)));};
+      const framedOutput=outputLabel,diffusion=sourceDiffusion?pieceGrade.detail?.diffusion??0:0;
+      if(diffusion)outputLabel+="undiffused";
+      const finishTransform=(shape:{w:number;h:number},aspects?:number[])=>{if(diffusion)filters.push(...detailGraph(outputLabel,framedOutput,{...NO_DETAIL,diffusion},`${framedOutput}sourceDiffusion`));if(aspects)aspects=transformAspects(aspects,shape.w/shape.h);if(transform)filters.push(...(transform.rotate&&aspects?.some(a=>Math.abs(a-aspects[0])>1e-7)?clipTransformMorphGraph(framedOutput,finalLabel,transform,aspects):clipTransformGraph(framedOutput,finalLabel,transform,shape.w,shape.h,fps,timing?timing.endS-timing.startS:length)));};
       const group=region?.layoutScene&&!prepared?layoutInputs.find(g=>g.clipId===clip.id&&Math.abs(g.offset-(start-region.startS))<1e-6&&start>=g.s-1e-6&&start+length<=g.e+1e-6):undefined;
       const decodeStart=group?.s??sourceStart,decodeLength=group?group.e-group.s:length;
       const sourceKey = JSON.stringify([file,decodeStart,decodeLength,group?'layout-clock':region?.startS ?? timing?.startS ?? outputLabel]);
@@ -1270,8 +1313,6 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
         filters.push(`[${sourceLabel}]trim=${group?`start=${Math.max(0,sourceStart-decodeStart)}:`:''}duration=${length},setpts=PTS-STARTPTS,${reverseVideoFilter(timing)}${timing ? fxSetpts(timing) + "," : ""}fps=${fps},scale=64:64,format=yuv420p,scale=${w}:${h},setsar=1[${outputLabel}]`);
         return index;
       }
-      const settingsPiece = piece === undefined ? undefined : opts.version.assembly && opts.version.angleCuts?.length ? angleFxPiece({...opts.version,assembly:opts.version.assembly},clip.id,piece) : piece;
-      const pieceGrade = gradeForPiece(grade ?? neutralGrade("unknown"), settingsPiece === undefined ? null : balancedLook(opts.version,clip.id,settingsPiece));
       // Probing fills colour/gradeDetection on its argument. Keep those derived
       // fields out of the saved cuts and the next export's immutable cache key.
       const gradingClip = structuredClone(clip);
@@ -1321,7 +1362,7 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
       }
       const shape = region?.layoutRegion ? { w: Math.round(w*region.layoutRegion.w), h: Math.round(h*region.layoutRegion.h) } : out;
       if (region) planned = regionFraming(clip, region, length, planned);
-      const localDiffusion = !region?.layoutRegion && opts.version.pieceFx?.some(fx => fx?.look?.diffusion !== undefined) ? pieceGrade.detail?.diffusion ?? 0 : 0;
+      const localDiffusion = !sourceDiffusion && !region?.layoutRegion && opts.version.pieceFx?.some(fx => fx?.look?.diffusion !== undefined) ? pieceGrade.detail?.diffusion ?? 0 : 0;
       const framedLabel = localDiffusion ? `${outputLabel}undiffused` : outputLabel;
       const cropLabel=blur?`${outputLabel}sharp`:framedLabel,geometryLabel=region?.layoutScene?`${cropLabel}ungraded`:cropLabel;
       // EXP4 B: layout pieces too take only the raster their region needs (its shape, not the whole output).
@@ -1426,7 +1467,7 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
             }
             // Diffuse the complete scene, as live does, so highlights can cross
             // screen/face boundaries at the same output-pixel radius.
-            const diffusion = opts.version.pieceFx?.some(p => p?.look?.diffusion !== undefined)
+            const diffusion = !sourceDiffusion && opts.version.pieceFx?.some(p => p?.look?.diffusion !== undefined)
               ? gradeForPiece(grade,opts.version.pieceFx?.[fx.items[i].piece]?.look).detail?.diffusion ?? 0 : 0;
             const sceneLabel = `l${i}scene${scene}`;
             appendLayoutComposite(filters,layers,w,h,fps,duration,prefix,diffusion ? `${sceneLabel}plain` : sceneLabel);
@@ -1477,7 +1518,7 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
       if (length <= 0) throw new Error("An overlay has no whole frame.");
       const overlayCut: CutItem = { ...piece[0], seg: overlay.seg, inFrames: start * sourceFps,
         clipFpsR: { num: sourceFps, den: 1 }, durTimelineFrames: length * fps };
-      const plan = framingPlans({ plan: cutFraming, at: framingRectAt }, [overlayCut], fps, out, energy, "off", opts.version, motions, reference)[0];
+      const plan = framingPlans({ plan: cutFraming, at: framingRectAt }, [overlayCut], fps, opts.full ? reference : out, energy, "off", opts.version, motions, reference)[0];
       await frame(overlay.seg.clip, start, length, `b${i}`, undefined, plan, undefined, undefined, overlay.voiceIndex);
       filters.push(`[b${i}]setpts=PTS+${placed}/TB[bt${i}]`,
         `[${picture}][bt${i}]overlay=eof_action=pass:enable='gte(t,${placed})*lt(t,${placed + length})'[over${i}]`);
@@ -1503,7 +1544,7 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
     const titleStreams: ReturnType<typeof titleStream>[] = [];
     const clock = range?.from ? `(N+${range.from})` : "N";
     // One output-frame pass, after grades, joins and B-roll, before titles.
-    const globalDetail = opts.version.pieceFx?.some(fx => fx?.look?.diffusion !== undefined) && grade.detail ? {...grade.detail,diffusion:0} : grade.detail;
+    const globalDetail = (sourceDiffusion || opts.version.pieceFx?.some(fx => fx?.look?.diffusion !== undefined)) && grade.detail ? {...grade.detail,diffusion:0} : grade.detail;
     if (detailActive(globalDetail)) {
       filters.push(...detailGraph(picture, "detailedPicture", globalDetail));
       picture = "detailedPicture";
@@ -1524,10 +1565,11 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
       if (!opts.version.titles?.cues.some(c => c.layer === layer) && !overlays.some(o => (o.graphic?.layer === "behind" ? "behind" : "front") === layer)) continue;
       const base = opts.version.titles ?? { font: "Outfit" as const, cues: [], prompt: null, skillIds: [] };
       const track = base;
+      const design = opts.full ? { designWidth: width, designHeight: height } : {};
       const assets = inputs.files.filter(f => f.file.includes(`${path.sep}titles${path.sep}`) || f.file.includes(`${path.sep}overlays${path.sep}`) || titleMedia.has(f.file));
       if (!opts.still) {
-        const stream = titleStream(track, { width: w, height: h, fps, durationS: duration, layer, out: path.join(cache, 'stream.mov'), overlays }, path.join(cache, 'titles'), assets, range);
-        if (!stream.frames && !(range && titleStream(track, { width: w, height: h, fps, durationS: duration, layer, out: path.join(cache, 'stream.mov'), overlays }, path.join(cache, 'titles'), assets).frames)) continue;
+        const stream = titleStream(track, { width: w, height: h, ...design, fps, durationS: duration, layer, out: path.join(cache, 'stream.mov'), overlays }, path.join(cache, 'titles'), assets, range);
+        if (!stream.frames && !(range && titleStream(track, { width: w, height: h, ...design, fps, durationS: duration, layer, out: path.join(cache, 'stream.mov'), overlays }, path.join(cache, 'titles'), assets).frames)) continue;
         const i = input++, pipe = titleStreams.length + 3;
         // EXP2: a part with none of this layer's samples still runs the layer's chain (as the whole edit does
         // there), with one transparent sample the overlay never shows.
@@ -1552,9 +1594,9 @@ export async function renderFinishingPreview(root: string, cuts: CutItem[], opts
         }
         continue;
       }
-      const titleKey = digest({ track, overlays, w, h, fps, duration, layer, assets });
+      const titleKey = digest({ track, overlays, w, h, ...design, fps, duration, layer, assets });
       const file = path.join(cache, `titles-${titleKey}.mov`);
-      if (!await nonempty(file)) await renderTitleTrack(track, { width: w, height: h, fps, durationS: duration, layer, out: file, overlays });
+      if (!await nonempty(file)) await renderTitleTrack(track, { width: w, height: h, ...design, fps, durationS: duration, layer, out: file, overlays });
       const i = input++; args.push("-threads", String(threads(2)), "-ss", "0", "-t", `${duration}`, "-i", file);
       if (layer === "behind" && !preparedKinetic) {
         filters.push(`[${picture}]split=2[background][personSource]`, `[personSource][${mask}]alphamerge[person]`,

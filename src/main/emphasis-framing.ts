@@ -101,9 +101,11 @@ export function zoomAbout(base: NonNullable<DraftPiece['frame']>[number], cut: C
 }
 
 type FaceBox = { x: number; y: number; w: number; h: number };
-/** The measured face at a source second (centre and size, fractions of the source), between its two nearest samples. */
-export function craftFace(cut: CutItem, sourceS: number): FaceBox | undefined {
-  const track = faces(cut).sort((a, b) => a.t - b.t);
+/** The measured face at a source second (centre and size, fractions of the source), between its two nearest samples.
+ * `exact` (FACE1b): faces measured on single frames (join-faces.ts), read as samples in place of the track's own there. */
+export function craftFace(cut: CutItem, sourceS: number, exact: (FaceBox & { t: number })[] = []): FaceBox | undefined {
+  const half = .5 / (cut.clipFpsR.num / cut.clipFpsR.den);
+  const track = [...faces(cut).filter(p => !exact.some(e => Math.abs(e.t - p.t) < half)), ...exact].sort((a, b) => a.t - b.t);
   if (!track.length) return undefined;
   let n = track.findIndex(p => p.t >= sourceS); if (n < 0) n = track.length - 1;
   const b = track[n], a = track[Math.max(0, n - 1)], u = a === b ? 0 : Math.max(0, Math.min(1, (sourceS - a.t) / (b.t - a.t)));

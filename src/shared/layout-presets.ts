@@ -53,8 +53,17 @@ export function layoutGeometry(id: LayoutId, width: number, height: number, padd
   return boxes;
 }
 export function sceneBoxes(layout: LayoutChoice, w:number,h:number,phoneAspect?:number):LayoutBoxes {
+  // A single-shot cutaway is a full-frame picture, like a piece. Generic scene
+  // padding/custom masks must not reveal the backdrop around its covered crop.
+  if (isFullFrameCutaway(layout)) return { b: { x:0,y:0,w:1,h:1 } };
   const base=layoutGeometry(layout.id ?? legacyId(layout),w,h,layout.padding ?? .04,phoneAspect);
   return {...base,...layout.boxes};
+}
+export function isFullFrameCutaway(layout: LayoutChoice) {
+  return !!layout.cutaway && legacyId(layout) === 'camera-only';
+}
+export function sceneRadius(layout: LayoutChoice) {
+  return isFullFrameCutaway(layout) ? 0 : layout.radius ?? 16;
 }
 export function legacyId(l:LayoutChoice):LayoutId {
   return l.id ?? (l.kind==='screen'?'screen-only':l.kind==='split'?'side-by-side':l.kind==='bubble'?'screen-bubble':'camera-only');
@@ -114,7 +123,7 @@ export function layoutMorph(l:LayoutChoice,previous:LayoutChoice|undefined,t:num
   const target=sceneBoxes(l,w,h,aspect),before=previous?sceneBoxes(previous,w,h,previousAspect):{};
   const active=!!previous&&l.transition!=='cut'&&l.s!==undefined&&t<=l.s+LAYOUT_TRANSITION_S;
   const u=active?layoutEase((t-l.s!)/LAYOUT_TRANSITION_S):1,used=new Set<string>();
-  const radius=(scene:LayoutChoice,box:Box)=>box.circle?Math.min(box.w*w,box.h*h)/2:scene.radius??16;
+  const radius=(scene:LayoutChoice,box:Box)=>box.circle?Math.min(box.w*w,box.h*h)/2:sceneRadius(scene);
   const shrink=(box:Box):Box=>({...box,x:box.x+box.w*.03,y:box.y+box.h*.03,w:box.w*.94,h:box.h*.94});
   const interpolate=(a:Box,b:Box):Box=>({...b,circle:!!a.circle&&!!b.circle,x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,w:a.w+(b.w-a.w)*u,h:a.h+(b.h-a.h)*u});
   const out:LayoutMorphPicture[]=[];

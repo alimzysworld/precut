@@ -23,11 +23,11 @@ export function LookSoundSettings() {
   useEffect(() => {
     let active = true;
     void getApi().renderSampleLooks("skyline").then(items => { if (active) { setImages(items.map(item => ({ ...item, family: EDIT_LOOKS.find(look => look.id === item.id)?.family }))); setError(""); } })
-      .catch(() => { if (active) setError("Could not load look previews."); });
+      .catch(() => { if (active) setError("Could not load style previews."); });
     return () => { active = false; };
   }, [attempt]);
-  return <SettingsSection title="Look and sound" state={state}>{value && <div className="settings-compact-panel">
-    <SectionHeader as="h3" className="text-small font-medium">Default look</SectionHeader>
+  return <SettingsSection title="Colour and sound" state={state}>{value && <div className="settings-compact-panel">
+    <SectionHeader as="h3" className="text-small font-medium">Default style</SectionHeader>
     <div className="look-panel"><LookGallery images={images} value={{ ...value.look, intensity }} error={error}
       onChoose={preset => void state.change(p => ({ look: { ...p.look, preset, words: null, intensity } }))}
       onIntensity={(amount, release) => { setIntensity(amount); if (release) void state.change(p => ({ look: { ...p.look, intensity: amount } })); }} />

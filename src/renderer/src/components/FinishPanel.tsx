@@ -129,7 +129,7 @@ export function FinishPanel({ transformMode, onTransformMode, onLookFinish, onLo
       music: liveMusicSelection(after.music,version.music,timeline.liveSound?.music,shoot.root),
     });
     const changed = Object.keys(after).filter(key => JSON.stringify(before[key as keyof FinishDraft]) !== JSON.stringify(after[key as keyof FinishDraft]));
-    const names: Record<string, string> = { cutToBeat: "music cuts", choice: "look", captionStyle: "caption style", clean: "voice cleanup", strength: "denoise", eq: "EQ", faceMatch: "framing", matchClips: "match clips", titles: "captions", mixer: "colour", aspect: "format" };
+    const names: Record<string, string> = { cutToBeat: "music cuts", choice: "colour style", captionStyle: "caption style", clean: "voice cleanup", strength: "denoise", eq: "EQ", faceMatch: "framing", matchClips: "match clips", titles: "captions", mixer: "colour", aspect: "format" };
     const restore = (value: FinishDraft) => { stagedDraft.current = value; setDraftRaw(value); previewLook(value.choice, true, value); };
     history.stage({ label: `change ${changed.map(key => names[key] ?? key).join(", ")}`, undo: () => restore(before), redo: () => restore(after) });
     stagedDraft.current = after; setDraftRaw(after); setError(null);
@@ -188,7 +188,7 @@ export function FinishPanel({ transformMode, onTransformMode, onLookFinish, onLo
   // was pointing at, while taking the playhead afresh on every render/send.
   if (askView.current.version !== version.version) askView.current = { version: version.version, context: { playheadS: time, panel: null, scope } };
   if (railPanel !== "ask" && tab !== "Ask") askView.current.context = { playheadS: time,
-    panel: railPanel ?? ({ Edit: "pace", Look: "look", Captions: "captions", Sound: "sound" } as Record<string, string>)[tab], scope,
+    panel: railPanel ?? ({ Edit: "pace", Colour: "look", Captions: "captions", Sound: "sound" } as Record<string, string>)[tab], scope,
     selectedPiece: activePiece ?? null, selectedJoin: activeJoin ?? null,
     selectedCaption: railPanel === "script" || railPanel === "captions" || item?.kind === "caption" ? askCaption.current ?? item?.id ?? null : null,
     selectedOverlay: overlaySession?.selected || null };
@@ -349,7 +349,7 @@ export function FinishPanel({ transformMode, onTransformMode, onLookFinish, onLo
         const ids = await pieceLook(shoot.root, cutId, version.version, look);
         await Promise.all(ids.map(id => cachedLiveLut(id)));
         if (request === liveRequest.current) { lookBasics.set(ids, look.basic); lookInputTimes.set(ids, inputAt); onLiveLook(ids); }
-      } catch { if (request === liveRequest.current) setError("Couldn't preview this look. Try again."); }
+      } catch { if (request === liveRequest.current) setError("Couldn't preview this style. Try again."); }
     };
     async function drain() {
       if (!pageActiveRef.current || livePending.current || basicSettle.current !== undefined) return;
@@ -382,7 +382,7 @@ export function FinishPanel({ transformMode, onTransformMode, onLookFinish, onLo
   async function savePanelDefault(panel: "look" | "voice") {
     setError(null);
     try {
-      if (panel === "look") { if (!await saveLookDefault()) throw new Error("Look was not saved."); }
+      if (panel === "look") { if (!await saveLookDefault()) throw new Error("Colour was not saved."); }
       else { const prefs = await getApi().getPreferences(); await getApi().setPreferences({ voice: { ...prefs.voice, breaths: draft.breaths, clean: draft.clean, denoise: draft.strength, eq: draft.eq, loudnessLUFS: draft.target } }); }
       setDefaultSaved(panel);
     } catch { setError("Could not save this default. Try again."); }
@@ -518,7 +518,7 @@ export function FinishPanel({ transformMode, onTransformMode, onLookFinish, onLo
   useShortcuts("precuts", [
     { id: "inspector-back", keys: ["Escape"], label: "Back to inspector tabs", scope: "precuts", enabled: contextual, handler: closePanel },
     { id: "command-search", keys: ["Cmd+k"], label: "Find a tool or setting", scope: "global", handler: focusSearch },
-    { id: "clipping-preview", keys: ["j"], label: "Toggle clipping preview in Look", scope: "precuts", enabled: tab === "Look" && !contextual, handler: () => setClipping(value => !value) },
+    { id: "clipping-preview", keys: ["j"], label: "Toggle clipping preview in Colour", scope: "precuts", enabled: tab === "Colour" && !contextual, handler: () => setClipping(value => !value) },
   ], !shell);
   // Prepare all choices as soon as the edit opens, independently of the visible tab.
   useEffect(() => {
@@ -590,7 +590,7 @@ export function FinishPanel({ transformMode, onTransformMode, onLookFinish, onLo
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key) && (event.target as HTMLElement).closest("[data-slider], input[type='range']")) setDragging(true);
   }} onKeyDown={event => {
     if (!shell && event.key === "Escape" && contextual) { event.preventDefault(); event.stopPropagation(); closePanel(); }
-    else if (!shell && event.key.toLowerCase() === "j" && tab === "Look" && !contextual && !(event.target as HTMLElement).closest("input, textarea, select")) { event.preventDefault(); setClipping(value => !value); }
+    else if (!shell && event.key.toLowerCase() === "j" && tab === "Colour" && !contextual && !(event.target as HTMLElement).closest("input, textarea, select")) { event.preventDefault(); setClipping(value => !value); }
     if (event.key !== "Tab") event.stopPropagation();
   }} className="flex h-full min-h-0 flex-1 flex-col overflow-hidden font-sans text-small">
     {!shell && (!contextual ? <Tabs label="Inspector tabs" value={tab} options={INSPECTOR_TABS} onChange={setTab} idPrefix="inspector-tab" panelId="inspector-content" className="grid shrink-0 grid-cols-5 gap-0.5 px-2 pt-2" /> :

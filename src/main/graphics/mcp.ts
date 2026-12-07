@@ -1,4 +1,5 @@
 import type { CutEdit, MotionGraphic, OverlayItem } from "../../shared/schema";
+import { isDeepStrictEqual } from "node:util";
 import { GRAPHIC_LIMITS } from "./sanitize";
 import { graphicTemplates, graphicSource, buildFromTemplate, CARD_TEMPLATE, graphicMotion, setGraphicMotion, NO_MOTION } from "./templates";
 import { ICON_NAMES } from "./icons";
@@ -55,10 +56,22 @@ async function frameOf(root: string, cutId: string, versionNumber: number) {
 }
 
 type Request = { template?: string; params?: Record<string, unknown>; composition?: Record<string, unknown>; durationS?: number; layer?: "front" | "behind"; words?: MotionGraphic["words"] };
-export async function graphicEdit(root: string, cutId: string, versionNumber: number, name: "add_graphic" | "update_graphic" | "remove_graphic", input: Record<string, unknown>) {
+export async function graphicEdit(root: string, cutId: string, versionNumber: number, name: "add_graphic" | "update_graphic" | "remove_graphic" | "add_text" | "update_text", input: Record<string, unknown>) {
   const { editCut } = await import("../sidekick");
   const { record, frame } = await frameOf(root, cutId, versionNumber);
   const theme = graphicTheme(record.titles);
+  const text = name === "add_text" ? input.text : name === "update_text" ? (input.patch as Record<string, unknown>)?.text : undefined;
+  if (text !== undefined && (typeof text !== "string" || !text.trim())) throw new Error("Enter some text to put on the video.");
+  if (name === "add_text") {
+    input = { ...input, template: "plain-text", params: { text: input.text, look: input.look ?? "plain" }, s: input.s ?? 0, e: input.e ?? record.lengthS };
+    name = "add_graphic";
+  } else if (name === "update_text") {
+    const item = record.overlays?.find(o => o.id === input.id);
+    if (item?.graphic?.template !== "plain-text") throw new Error("That text is not in this version.");
+    const { text, look, ...place } = input.patch as Record<string, unknown>;
+    input = { id: input.id, patch: { ...place, ...(text !== undefined || look !== undefined ? { params: { ...(text !== undefined ? { text } : {}), ...(look !== undefined ? { look } : {}) } } : {}) } };
+    name = "update_graphic";
+  }
   if (name === "remove_graphic") {
     const item = record.overlays?.find(o => o.id === input.id);
     if (!item?.graphic) throw new Error("That graphic is not in this version.");
@@ -91,6 +104,11 @@ export async function graphicEdit(root: string, cutId: string, versionNumber: nu
   const item = record.overlays?.find(o => o.id === input.id);
   if (!item?.graphic) throw new Error("That graphic is not in this version.");
   const patch = { ...(input.patch as Record<string, unknown>) };
+  // Resending the current text/look must also be a no-op for graphics made before a template changed.
+  if (item.graphic.template === "plain-text" && !patch.template && !patch.composition && patch.params) {
+    const was = graphicSource(item.graphic)?.params;
+    if (Object.entries(patch.params as Record<string, unknown>).every(([key, value]) => isDeepStrictEqual(value, was?.[key]))) delete patch.params;
+  }
   const { template, params, composition: next, layer, words: cues, ...place } = patch as Record<string, unknown> & Request;
   if ((template || params || next) && (template === CARD_TEMPLATE || item.graphic.template === CARD_TEMPLATE)) throw new Error(CARD_ONLY);
   const edit: Partial<OverlayItem> = { ...(place as Partial<OverlayItem>) };
@@ -124,6 +142,8 @@ export async function graphicEdit(root: string, cutId: string, versionNumber: nu
     const resolved = setGraphicMotion(base, {}, await motionContext(root, record, { s, e }));
     edit.graphic = resolved.graphic; notes = resolved.notes;
   }
+  if (item.graphic.template === "plain-text" && Object.entries(edit).every(([key, value]) => isDeepStrictEqual(value, item[key as keyof OverlayItem])))
+    return { cutId, version: versionNumber, ...placed(item.graphic) };
   const result = await editCut(root, cutId, versionNumber, { kind: "overlay", op: "update", id: item.id, patch: edit } as CutEdit);
   return { ...result, ...placed((await frameOf(root, cutId, result.version)).record.overlays?.find(o => o.id === item.id)?.graphic), ...(notes.length ? { notes } : {}) };
 }

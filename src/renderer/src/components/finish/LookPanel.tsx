@@ -1,3 +1,5 @@
+import { cutawayAt, cutawayEdit, cutawayVersion } from '../../../../shared/layout-source';
+import type { LayoutSourceTarget } from '../../../../shared/schema';
 import { pieceName } from "../../../../shared/clip-name";
 import { changedPatch, mergePatch, selectionBatch } from "../timeline/selection";
 import { InfoTip, CONTROL_TIPS } from "../ui/InfoTip";
@@ -117,7 +119,7 @@ export function LiveLookStrip({ root, cutId, version, timeline, time, matchClips
   useEffect(() => {
     if (!frame || !timeline) return;
     try { thumbnails.current = createLookThumbnailRenderer(); }
-    catch { setError("Live look previews need WebGL2. Reopen the edit to try again."); return; }
+    catch { setError("Live style previews need WebGL2. Reopen the edit to try again."); return; }
     return () => { thumbnails.current?.dispose(); thumbnails.current = null; };
   }, [frame, timeline, retry]);
   useEffect(() => {
@@ -140,7 +142,7 @@ export function LiveLookStrip({ root, cutId, version, timeline, time, matchClips
         return tile ? [tile] : [];
       }));
     })).then(results => {
-      if (active && results.some(result => result.status === "rejected")) setError("Some look previews couldn't load. Try again.");
+      if (active && results.some(result => result.status === "rejected")) setError("Some style previews couldn't load. Try again.");
     });
     return () => { active = false; };
   }, [frame, timeline, root, cutId, version, retry, pageActive]);
@@ -183,7 +185,7 @@ export function LookStrip({ root, clipId, t, value, disabled, mode = "commit", o
     setError(null); setLoading(true);
     const timer = window.setTimeout(() => {
       void renderLooks(root && clipId ? root : "", root && clipId ? clipId : "", t, { intensity: galleryIntensity }).then(result => { if (active) { renderedFor.current = inputs; setImages(result); } })
-        .catch(() => { if (active) { setImages([]); setError("Couldn't load looks. Check that the footage is connected."); } })
+        .catch(() => { if (active) { setImages([]); setError("Couldn't load styles. Check that the footage is connected."); } })
         .finally(() => { if (active) setLoading(false); });
     }, 180);
     return () => { active = false; clearTimeout(timer); };
@@ -193,19 +195,19 @@ export function LookStrip({ root, clipId, t, value, disabled, mode = "commit", o
     if (disabled || (mode === "commit" && choosing.current)) return;
     choosing.current = true; setError(null);
     try {
-      if (!await onChoose({ ...value, preset, intensity: amount, words: keepWords ? value.words : null }, !keepWords)) { setIntensity(committed.current); setError("Couldn't apply that look. Try again."); }
+      if (!await onChoose({ ...value, preset, intensity: amount, words: keepWords ? value.words : null }, !keepWords)) { setIntensity(committed.current); setError("Couldn't apply that style. Try again."); }
       else committed.current = amount;
-    } catch { setIntensity(committed.current); setError("Couldn't apply that look. Try again."); }
+    } catch { setIntensity(committed.current); setError("Couldn't apply that style. Try again."); }
     finally { choosing.current = false; }
   }
   const previewsLoading = !suppliedImages && (loading || previewActivities.length > 0);
   const tiles: LookImage[] = images.length ? images : suppliedImages ? EDIT_LOOKS.map(look => ({ ...look, image: "" })) : previewsLoading ? Array.from({ length: 5 }, (_, index) => ({ id: `loading-${index}`, name: "", description: "Loading preview", image: "" })) : [];
   if (livePreview) return <LiveLookStrip {...livePreview} root={root!} value={value} disabled={disabled} onChoose={onChoose} onRelease={onRelease} onNames={onNames} />;
   return <div className="space-y-2">
-    {previewsLoading && <p role="status" className="text-micro text-muted">Loading looks on your frame…</p>}
-    <div role="group" aria-label="Look families" className="flex flex-wrap gap-1">{["All", "Film", "Warm", "Cool", "Soft", "Mono", "Clean"].map(name => <Tile key={name} type="button" aria-pressed={family === name} onClick={() => { setFamily(name); if (name !== "All") document.getElementById(`look-family-${name}`)?.scrollIntoView({ block: "nearest" }); }} className={`rounded-full px-2.5 py-1 text-micro ${family === name ? "bg-ink text-ground" : "bg-ink/[0.05] text-muted"} ${FOCUS}`}>{name}</Tile>)}</div>
-    <div role="group" aria-label="Look gallery" className="space-y-4">
-      {["Film", "Warm", "Cool", "Soft", "Mono", "Clean"].map(name => <section key={name} id={`look-family-${name}`} aria-label={`${name} looks`}><SectionHeader as="h4" className="mb-2 text-micro font-medium text-muted">{name}</SectionHeader><div className="grid grid-cols-3 gap-2">{tiles.filter(image => (image.family ?? "Clean") === name).map(image => <Tile key={image.id} type="button" aria-pressed={value.preset === image.id} disabled={disabled || previewsLoading} aria-busy={previewsLoading} title={image.description}
+    {previewsLoading && <p role="status" className="text-micro text-muted">Loading styles on your frame…</p>}
+    <div role="group" aria-label="Style families" className="flex flex-wrap gap-1">{["All", "Film", "Warm", "Cool", "Soft", "Mono", "Clean"].map(name => <Tile key={name} type="button" aria-pressed={family === name} onClick={() => { setFamily(name); if (name !== "All") document.getElementById(`look-family-${name}`)?.scrollIntoView({ block: "nearest" }); }} className={`rounded-full px-2.5 py-1 text-micro ${family === name ? "bg-ink text-ground" : "bg-ink/[0.05] text-muted"} ${FOCUS}`}>{name}</Tile>)}</div>
+    <div role="group" aria-label="Style gallery" className="space-y-4">
+      {["Film", "Warm", "Cool", "Soft", "Mono", "Clean"].map(name => <section key={name} id={`look-family-${name}`} aria-label={`${name} styles`}><SectionHeader as="h4" className="mb-2 text-micro font-medium text-muted">{name}</SectionHeader><div className="grid grid-cols-3 gap-2">{tiles.filter(image => (image.family ?? "Clean") === name).map(image => <Tile key={image.id} type="button" aria-pressed={value.preset === image.id} disabled={disabled || previewsLoading} aria-busy={previewsLoading} title={image.description}
         onClick={() => void choose(image.id)} className={`min-w-0 rounded-lg text-left outline-none focus-visible:bg-ink/[0.05] disabled:cursor-default`}>
         <span className={`relative block aspect-[4/3] overflow-hidden rounded-lg bg-ink/[0.05]`}>
           {image.image ? <img src={image.image} width={160} height={160} alt={image.description} className={`h-full w-full object-cover ${previewsLoading ? "opacity-50" : ""}`} /> : null}
@@ -215,8 +217,8 @@ export function LookStrip({ root, clipId, t, value, disabled, mode = "commit", o
         <span className={`mt-1 block text-micro ${value.preset === image.id ? "font-semibold text-ink" : "text-muted"}`}>{image.name}</span>
       </Tile>)}</div></section>)}
     </div>
-    {!suppliedImages && (!root || !clipId) ? <p className="text-small text-muted">Add a shoot to see the looks on your footage.</p> : null}
-    <Slider label="Look intensity" min={0} max={1} step={.01} defaultValue={.7} value={intensity} disabled={disabled}
+    {!suppliedImages && (!root || !clipId) ? <p className="text-small text-muted">Add a shoot to see the styles on your footage.</p> : null}
+    <Slider label="Style intensity" min={0} max={1} step={.01} defaultValue={.7} value={intensity} disabled={disabled}
       onChange={amount => { setIntensity(amount); if (mode === "stage") void choose(value.preset, amount, true); }}
       onRelease={amount => { if (mode === "stage") onRelease?.({ ...value, intensity: amount }); else if (amount !== committed.current) void choose(value.preset, amount, true); }} />
     {error && <InlineError className="text-micro text-danger">{error} <button type="button" className="underline" onClick={() => setRetry(n => n + 1)}>Retry</button></InlineError>}
@@ -240,7 +242,14 @@ function gradeFor(version: CutVersion, piece: number | undefined): PanelGrade {
 }
 
 /** One sheet for the edit grade and the selected clip's optional override. */
-export function LookPanel({ shoot, root, cutId, version, timeline, selectedPieces, selectedPiece, scope, time = 0, disabled, onFinish, onEdit, onLiveLook, onTexture, onPreviewPiece, seek, playing = false }: {
+export function LookPanel(props: Parameters<typeof PieceLookPanel>[0]) {
+  const cutaway = props.scope === 'clip' ? cutawayAt(props.version,props.timeline,props.time ?? 0) : undefined;
+  if (!cutaway) return <PieceLookPanel {...props} />;
+  return <PieceLookPanel {...props} key={JSON.stringify(cutaway.target)} version={cutawayVersion(props.version,cutaway)} selectedPiece={cutaway.piece} selectedPieces={[cutaway.piece]} layoutTarget={cutaway.target}
+    onEdit={props.onEdit ? edit => props.onEdit!(cutawayEdit(cutaway,edit,'look')) : undefined} />;
+}
+function PieceLookPanel({ layoutTarget, shoot, root, cutId, version, timeline, selectedPieces, selectedPiece, scope, time = 0, disabled, onFinish, onEdit, onLiveLook, onTexture, onPreviewPiece, seek, playing = false }: {
+  layoutTarget?: LayoutSourceTarget;
   shoot?: {clips: import("../../../../shared/schema").Clip[]};
   root: string; cutId?: string; version: CutVersion; timeline?: DraftTimeline | null; selectedPieces?: number[]; selectedPiece?: number | null; scope: "edit" | "clip"; time?: number; disabled: boolean;
   onFinish: (options: { filmFade?: number; preset?: string; intensity?: number; basic?: BasicAdjust; mixer?: Grade["mixer"]; matchClips?: boolean; matchRef?: number | null; detail?: DetailChoice | null; grain?: GrainChoice | null; vignette?: VignetteChoice | null }) => Promise<boolean>;
@@ -279,7 +288,7 @@ export function LookPanel({ shoot, root, cutId, version, timeline, selectedPiece
   const textureCommitted = useRef(JSON.stringify(texture));
   const queuedGrade = useRef(JSON.stringify(grade)), queuedTexture = useRef(JSON.stringify(texture));
   const reduced = useReducedMotion();
-  const frameTime = piece === undefined ? time : timeline?.pieces.find(entry => entry.piece === piece)?.startS ?? version.pieces?.[piece]?.timelineS ?? time;
+  const frameTime = layoutTarget ? layoutTarget.s : piece === undefined ? time : timeline?.pieces.find(entry => entry.piece === piece)?.startS ?? version.pieces?.[piece]?.timelineS ?? time;
   useEffect(() => {
     if (!timeline || !cutId) return;
     const controller = new AbortController();
@@ -290,21 +299,21 @@ export function LookPanel({ shoot, root, cutId, version, timeline, selectedPiece
         const frame = await grabLookFrame(timeline, frameTime, controller.signal);
         if (controller.signal.aborted) return;
         renderer = createLookThumbnailRenderer();
-        const index = frame.piece.piece ?? timeline.pieces.indexOf(frame.piece);
+        const index = timeline.pieces.indexOf(frame.piece);
         const dpr = window.devicePixelRatio || 1, width = Math.round(100 * dpr), height = Math.round(142 * dpr);
         const next: LookImage[] = [];
         for (const look of ["Film", "Warm", "Cool", "Soft", "Mono", "Clean"].flatMap(family => EDIT_LOOKS.filter(look => look.family === family))) {
           if (controller.signal.aborted) return;
           const ids = await getApi().pieceLuts(root, cutId, version.version, { ...gradeRef.current, preset: look.id, now: true,
-            ...(piece === undefined ? {} : { previewPiece: piece, previewLook: { ...clipLookRef.current, preset: look.id } }) } as Parameters<Api["pieceLuts"]>[3]);
+            ...(piece === undefined ? {} : { previewPiece: piece, previewLayoutSource: layoutTarget, previewLook: { ...clipLookRef.current, preset: look.id } }) } as Parameters<Api["pieceLuts"]>[3]);
           if (controller.signal.aborted) return;
-          const id = ids[index]; if (!id) throw Error("Couldn't find this frame's look.");
+          const id = ids[index]; if (!id) throw Error("Couldn't find this frame's style.");
           const image = await renderer.thumbnail(frame, id, width, height);
           if (controller.signal.aborted) return;
           next.push({ ...look, image });
           setImages([...next]);
         }
-      })().catch(() => { if (!controller.signal.aborted) setError("Couldn't show the looks on this frame. Try again."); });
+      })().catch(() => { if (!controller.signal.aborted) setError("Couldn't show the styles on this frame. Try again."); });
     }, 100);
     return () => { controller.abort(); clearTimeout(timer); renderer?.dispose(); };
   }, [root, cutId, timeline, frameTime, piece, retry]);
@@ -330,7 +339,7 @@ export function LookPanel({ shoot, root, cutId, version, timeline, selectedPiece
     window.dispatchEvent(new CustomEvent("sidething:clipping", { detail: clipping && !isPlaying }));
     return () => { window.dispatchEvent(new CustomEvent("sidething:clipping", { detail: false })); };
   }, [clipping, isPlaying]);
-  useShortcuts("precuts", [{ id: "clipping-preview", keys: ["j"], label: "Toggle clipping preview in Look", scope: "precuts", enabled: !isPlaying, handler: () => setClipping(value => !value) }]);
+  useShortcuts("precuts", [{ id: "clipping-preview", keys: ["j"], label: "Toggle clipping preview in Colour", scope: "precuts", enabled: !isPlaying, handler: () => setClipping(value => !value) }]);
   function toggle(name: string) {
     const next = { ...open, [name]: !open[name] }; setOpen(next);
     try { localStorage.setItem(ACCORDION_KEY, JSON.stringify(next)); } catch { /* Preferences are optional when storage is unavailable. */ }
@@ -363,7 +372,7 @@ export function LookPanel({ shoot, root, cutId, version, timeline, selectedPiece
     let pending = state.pending.get(preset);
     if (!pending) {
       const choice = { ...g, preset: preset as LookPreset, intensity: g.intensity ?? .7, basic: normalizeBasic(g.basic), now: true,
-        ...(piece === undefined ? {} : { previewPiece: piece, previewLook: { preset: g.preset, intensity: g.intensity, basic: g.basic, mixer: g.mixer } }) } as Parameters<Api["pieceLuts"]>[3];
+        ...(piece === undefined ? {} : { previewPiece: piece, previewLayoutSource: layoutTarget, previewLook: { preset: g.preset, intensity: g.intensity, basic: g.basic, mixer: g.mixer } }) } as Parameters<Api["pieceLuts"]>[3];
       pending = getApi().pieceLuts(root, cutId, version.version, choice).then(async ids => {
         await Promise.all(ids.map(id => cachedLiveLut(id)));
         state.looks.set(preset, ids); return ids;
@@ -423,7 +432,7 @@ export function LookPanel({ shoot, root, cutId, version, timeline, selectedPiece
     const id = ++request.current, inputAt = performance.now(); clearTimeout(previewTimer.current);
     if (timeline) {
       setBasicPreview(timeline, effectiveBasic(next.basic), effectiveBasic(baseline.current.basic), inputAt);
-      setGradePreview(timeline, piece === undefined ? next : gradeFor(version,undefined), piece, piece === undefined ? undefined : {...clipLookRef.current,preset:next.preset,intensity:next.intensity,basic:next.basic,mixer:next.mixer,filmFade:next.filmFade}, inputAt, targets.length>1 ? Object.fromEntries(targets.map(p=>[p,mergePatch(balancedLook(version,version.pieces?.[p]?.clipId ?? "",p) ?? {},{...clipPatch.current,...(next.preset!==gradeRef.current.preset ? {preset:next.preset} : {})})])) : undefined);
+      setGradePreview(timeline, piece === undefined ? next : gradeFor(version,undefined), piece, piece === undefined ? undefined : {...clipLookRef.current,preset:next.preset,intensity:next.intensity,basic:next.basic,mixer:next.mixer,filmFade:next.filmFade}, inputAt, targets.length>1 ? Object.fromEntries(targets.map(p=>[p,mergePatch(balancedLook(version,version.pieces?.[p]?.clipId ?? "",p) ?? {},{...clipPatch.current,...(next.preset!==gradeRef.current.preset ? {preset:next.preset} : {})})])) : undefined, layoutTarget);
     }
     onPreviewPiece?.(piece);
     // A basic, mixer or intensity release only saves; it never builds or reloads colour.
@@ -437,7 +446,7 @@ export function LookPanel({ shoot, root, cutId, version, timeline, selectedPiece
         if (id !== request.current) return;
         chosenLook.current = ids; chosenFor.current = chosenKey(next); lookBasics.set(ids,effectiveBasic(next.basic));
         if (hovered.current === null || hovered.current === next.preset) { lookInputTimes.set(ids,inputAt); onLiveLook?.(ids); }
-      } catch { if (id === request.current) setError("Couldn't preview this look. Try again."); }
+      } catch { if (id === request.current) setError("Couldn't preview this style. Try again."); }
     })();
   }
   useEffect(() => { if (timeline) preview(gradeRef.current); }, [timeline]);
@@ -449,14 +458,14 @@ export function LookPanel({ shoot, root, cutId, version, timeline, selectedPiece
     try {
       let ok = true;
       if (piece !== undefined) {
-        if (!onEdit) throw new Error("Select an editable clip to change its look.");
+        if (!onEdit) throw new Error("Select an editable clip to change its colour.");
         const look = { ...clipLookRef.current };
-        const result = await onEdit(targets.length>1 ? selectionBatch(targets,`Look on ${targets.length} clips`,p=>({kind:'pieceFx',piece:p,fx:{...version.pieceFx?.[p],look:mergePatch(balancedLook(version,version.pieces?.[p]?.clipId ?? '',p),clipPatch.current)}})) : { kind: "pieceFx", piece, fx: { ...version.pieceFx?.[piece], look } });
+        const result = await onEdit(targets.length>1 ? selectionBatch(targets,`Colour on ${targets.length} clips`,p=>({kind:'pieceFx',piece:p,fx:{...version.pieceFx?.[p],look:mergePatch(balancedLook(version,version.pieces?.[p]?.clipId ?? '',p),clipPatch.current)}})) : { kind: "pieceFx", piece, fx: { ...version.pieceFx?.[piece], look } });
         if (result === false || result === undefined) ok = false;
       } else ok = await onFinish({ filmFade: next.filmFade, preset: next.preset, intensity: next.intensity ?? .7, basic: normalizeBasic(next.basic), mixer: normalizeMixer(next.mixer), matchClips: next.matchClips ?? true, matchRef: next.matchRef ?? null });
-      if (!ok) throw new Error("Couldn't apply this look. Your changes are still here.");
+      if (!ok) throw new Error("Couldn't apply this style. Your changes are still here.");
       if (savingScope === scopeKey.current) committed.current = JSON.stringify(next);
-    } catch (error) { if (epoch === generation.current) setError(error instanceof Error ? error.message : "Couldn't apply this look."); }
+    } catch (error) { if (epoch === generation.current) setError(error instanceof Error ? error.message : "Couldn't apply this style."); }
     finally { writing.current = --savingCount.current > 0; setWorking(writing.current); }
   }
   function change(patch: Partial<PanelGrade>, release = false, basicKey?:keyof BasicAdjust) {
@@ -475,6 +484,7 @@ export function LookPanel({ shoot, root, cutId, version, timeline, selectedPiece
   }
   async function auto(reference?:number,replace=false,keepHand=false) {
     if(!cutId || disabled)return;
+    if (layoutTarget) return;
     const autoPiece = scope === "clip" ? piece : undefined;
     if(autoPiece===undefined && balance.hand && !balance.ready.length && !replace && !keepHand && reference===undefined){setReplaceHand(true);return;}
     const action=JSON.stringify([cutId,piece,reference,replace]);if(balanceActions.current.has(action))return;balanceActions.current.add(action);
@@ -501,7 +511,7 @@ export function LookPanel({ shoot, root, cutId, version, timeline, selectedPiece
     gradeRef.current = next; setGrade(next); preview(next, true); queuedGrade.current = JSON.stringify(next);
     savingCount.current++; writing.current = true; setWorking(true); setError(null);
     try {
-      const result = await onEdit(targets.length>1 ? selectionBatch(targets,`Reset ${targets.length} clip looks`,p=>{const next={...version.pieceFx?.[p]};delete next.look;if(version.balances?.[version.pieces?.[p]?.clipId ?? ""]){next.look={basic:normalizeBasic()};ownBalance(root,version.pieces?.[p]?.clipId);}return {kind:'pieceFx',piece:p,fx:next};}) : { kind: "pieceFx", piece, fx: Object.keys(fx).length ? fx : null });
+      const result = await onEdit(targets.length>1 ? selectionBatch(targets,`Reset ${targets.length} clip colours`,p=>{const next={...version.pieceFx?.[p]};delete next.look;if(version.balances?.[version.pieces?.[p]?.clipId ?? ""]){next.look={basic:normalizeBasic()};ownBalance(root,version.pieces?.[p]?.clipId);}return {kind:'pieceFx',piece:p,fx:next};}) : { kind: "pieceFx", piece, fx: Object.keys(fx).length ? fx : null });
       if (result === false || result === undefined) throw new Error("Couldn't reset this clip. Try again.");
       if (savingScope === scopeKey.current) committed.current = JSON.stringify(next);
     } catch (error) { if (epoch === generation.current) setError(error instanceof Error ? error.message : "Couldn't reset this clip."); }
@@ -532,12 +542,12 @@ export function LookPanel({ shoot, root, cutId, version, timeline, selectedPiece
   const correctionMessage = showCorrection ? smallCorrection ? "Already looks right" : !savedCorrection ? "Already corrected" : targets.length === 1 ? `Corrected ${pieceName(shoot ?? {clips:[]},version,piece!)}` : `Corrected ${shownCount} ${shownCount === 1 ? "clip" : "clips"}` : null;
   const locked = disabled;
   const rendering = useActivity({ root, kind: ["finish", "render", "titles"], state: "running", target: { cutId } });
-  const render = rendering.find(task => task.kind === "render") ?? rendering.find(task => task.label !== "Saving your look");
+  const render = rendering.find(task => task.kind === "render") ?? rendering.find(task => task.label !== "Saving your colour");
   const eta = render ? activityEta(render.etaS) : null;
   const accordion = (name: string, body: React.ReactNode, wholeEdit = false) => LookAccordion({ name, body, open: !!open[name], onToggle: () => toggle(name), id: `look-${name}`, wholeEdit: wholeEdit && piece !== undefined, reduced });
-  return <div className="look-panel" aria-label="Look controls">
-    {mixed(g=>g.preset) ? <p className="text-micro text-muted">Look: Mixed</p> : null}
-    <p role="status" className="min-h-4 text-micro text-muted">{render && (measuring || matchPending.current) ? `Applies when this render finishes${eta ? ` · ${eta} left` : ""}` : render ? eta ? `Rendering, ${eta} left` : "Rendering in the background" : working ? "Saving your look" : null}</p>
+  return <div className="look-panel" aria-label="Colour controls">
+    {mixed(g=>g.preset) ? <p className="text-micro text-muted">Style: Mixed</p> : null}
+    <p role="status" className="min-h-4 text-micro text-muted">{render && (measuring || matchPending.current) ? `Applies when this render finishes${eta ? ` · ${eta} left` : ""}` : render ? eta ? `Rendering, ${eta} left` : "Rendering in the background" : working ? "Saving your colour" : null}</p>
     <div className="flex flex-wrap items-baseline gap-x-2 text-micro"><b className="text-small">{EDIT_LOOKS.find(look => look.id === grade.preset)?.name ?? "Mixed"}</b><span className="text-muted">On your frame at {Math.floor(frameTime / 60)}:{(frameTime % 60).toFixed(1).padStart(4, "0")}</span></div>
     <LookGallery mixedIntensity={mixed(g=>g.intensity ?? .7)} images={images} value={{ preset: mixed(g=>g.preset) ? "" : picked ?? grade.preset ?? "clean", intensity: grade.intensity }} disabled={locked} tilesDisabled={false} error={error} onChoose={pick} onPreview={hoverLook} onShown={presets => { shownLooks.current = presets; setShownKey(presets.join()); }} onIntensity={(amount, release) => change({ intensity: amount }, release)} />
     <div className="flex min-h-5 flex-wrap items-center gap-2">{piece!==undefined && !handTouched && version.balances?.[clipId ?? ""]?.owner==="auto" ? <span className="rounded-full bg-ground px-2 py-0.5 text-micro">Auto</span> : null}{piece!==undefined && version.balanceReference===clipId ? <span className="rounded-full bg-ground px-2 py-0.5 text-micro">Reference</span> : null}</div>
@@ -548,7 +558,7 @@ export function LookPanel({ shoot, root, cutId, version, timeline, selectedPiece
     <div>
       {accordion("Basic", <>
         <div data-control="histogram" className="look-histogram min-h-24"><Histogram clipping={clipping && !isPlaying} onClipping={() => { if (!isPlaying) setClipping(value => !value); }} /></div>
-        <div className="flex flex-wrap items-center gap-2"><Button type="button" disabled={locked || !cutId} onClick={() => void auto()}><Wand size={16} />{scope==="edit" ? balance.ready.length ? `Auto correct ${balance.ready.length} clips` : "Auto correct" : "Auto"}</Button><InfoTip label="Auto correct">{piece === undefined ? CONTROL_TIPS.correct : CONTROL_TIPS.correctClip}</InfoTip><span data-auto-feedback role="status" className="text-micro text-muted">{correctionMessage}{showCorrection && savedCorrection ? <> · <button type="button" onClick={autoUndo.undo} className={`underline ${FOCUS}`}>Undo</button></> : null}</span>{scope==="clip" && piece!==undefined && targets.length===1 ? <div className="w-full"><Button type="button" disabled={locked} title="Auto correct the other clips to sit with this one" onClick={() => void match()}><Link size={16} />Match others to this clip</Button></div> : null}</div>
+        <div className="flex flex-wrap items-center gap-2"><Button type="button" disabled={locked || !cutId || !!layoutTarget} onClick={() => void auto()}><Wand size={16} />{scope==="edit" ? balance.ready.length ? `Auto correct ${balance.ready.length} clips` : "Auto correct" : "Auto"}</Button><InfoTip label="Auto correct">{piece === undefined ? CONTROL_TIPS.correct : CONTROL_TIPS.correctClip}</InfoTip><span data-auto-feedback role="status" className="text-micro text-muted">{correctionMessage}{showCorrection && savedCorrection ? <> · <button type="button" onClick={autoUndo.undo} className={`underline ${FOCUS}`}>Undo</button></> : null}</span>{scope==="clip" && !layoutTarget && piece!==undefined && targets.length===1 ? <div className="w-full"><Button type="button" disabled={locked} title="Auto correct the other clips to sit with this one" onClick={() => void match()}><Link size={16} />Match others to this clip</Button></div> : null}</div>
         {autoError || balance.message || balance.state==="working" ? <p role="status" data-auto-status className={`text-micro ${autoError ? "text-danger" : "text-muted"}`}>{autoError ?? (balance.state==="working" ? balance.message ?? "Correcting clips" : balance.message)}{!autoError && balance.state==="working" && balance.etaS ? ` · ${activityEta(balance.etaS)}` : null}</p> : null}
         {replaceHand ? <p data-auto-replace className="text-micro text-muted">Includes {balance.hand} clips you set by hand · Replace them? <button type="button" className={`underline ${FOCUS}`} onClick={()=>void auto(undefined,true)}>Replace</button> · <button type="button" className={`underline ${FOCUS}`} onClick={()=>void auto(undefined,false,true)}>Keep mine</button></p> : null}
         {BASIC_SECTIONS.map(section => <div key={section.name} className="space-y-1"><p className="text-micro text-muted">{section.name}</p>{section.sliders.map(([key, label]) => <Slider key={key} mixed={mixed(g=>normalizeBasic(g.basic)[key])} data-control={`adjust-${key}`} label={label} min={BASIC_BOUNDS[key][0]} max={BASIC_BOUNDS[key][1]} step={key === "exposure" ? .05 : 1} defaultValue={0} value={basic[key]} disabled={locked} onChange={amount => change({ basic: { ...normalizeBasic(gradeRef.current.basic), [key]: amount } }, false, key)} onRelease={amount => change({ basic: { ...normalizeBasic(gradeRef.current.basic), [key]: amount } }, true, key)} />)}</div>)}
@@ -586,13 +596,13 @@ export function LookGallery({ images, mixedIntensity = false, value, disabled, t
   const visible = EDIT_LOOKS.filter(image => family === "All" || image.family === family).map(look => images.find(image => image.id === look.id) ?? { ...look, image: "" });
   useEffect(() => { onShown?.(visible.map(look => look.id)); }, [family]);
   return <>
-    <div role="group" aria-label="Look families" className="flex flex-wrap gap-1">{["All", "Film", "Warm", "Cool", "Soft", "Mono", "Clean"].map(name => <Tile key={name} type="button" aria-pressed={family === name} onClick={() => setFamily(name)} className={`look-chip ${FOCUS}`}>{name}</Tile>)}</div>
-    <div role="group" aria-label="Look gallery" className="grid max-h-[min(280px,28dvh)] grid-cols-4 gap-2 overflow-y-auto" onMouseLeave={() => onPreview?.(null)}>
-      {["Film", "Warm", "Cool", "Soft", "Mono", "Clean"].filter(name => family === "All" || family === name).map(name => <section key={name} aria-label={`${name} looks`} className="col-span-4 grid grid-cols-4 gap-2"><h4 className="sticky top-0 col-span-4 bg-surface py-1 text-micro text-muted">{name}</h4>{visible.filter(image => image.family === name).map(image => <Tile key={image.id} type="button" aria-label={image.name} aria-pressed={value.preset === image.id} title={image.description} disabled={tilesDisabled} onMouseEnter={() => onPreview?.(image.id)} onFocus={() => onPreview?.(image.id)} onBlur={() => onPreview?.(null)} onClick={() => onChoose(image.id)} className={`look-stock ${FOCUS} hover:[&_.look-stock-label]:bg-[var(--selection-fill)] focus-visible:[&_.look-stock-label]:bg-[var(--selection-fill)]`}>
+    <div role="group" aria-label="Style families" className="flex flex-wrap gap-1">{["All", "Film", "Warm", "Cool", "Soft", "Mono", "Clean"].map(name => <Tile key={name} type="button" aria-pressed={family === name} onClick={() => setFamily(name)} className={`look-chip ${FOCUS}`}>{name}</Tile>)}</div>
+    <div role="group" aria-label="Style gallery" className="grid max-h-[min(280px,28dvh)] grid-cols-4 gap-2 overflow-y-auto" onMouseLeave={() => onPreview?.(null)}>
+      {["Film", "Warm", "Cool", "Soft", "Mono", "Clean"].filter(name => family === "All" || family === name).map(name => <section key={name} aria-label={`${name} styles`} className="col-span-4 grid grid-cols-4 gap-2"><h4 className="sticky top-0 col-span-4 bg-surface py-1 text-micro text-muted">{name}</h4>{visible.filter(image => image.family === name).map(image => <Tile key={image.id} type="button" aria-label={image.name} aria-pressed={value.preset === image.id} title={image.description} disabled={tilesDisabled} onMouseEnter={() => onPreview?.(image.id)} onFocus={() => onPreview?.(image.id)} onBlur={() => onPreview?.(null)} onClick={() => onChoose(image.id)} className={`look-stock ${FOCUS} hover:[&_.look-stock-label]:bg-[var(--selection-fill)] focus-visible:[&_.look-stock-label]:bg-[var(--selection-fill)]`}>
         {image.image ? <img src={image.image} alt={image.description} /> : <span aria-label={`Loading ${image.name} preview`} className="block aspect-[4/3] bg-ink/[0.05]" />}<span className="look-stock-label">{image.name}<span>{image.family}</span></span>
       </Tile>)}</section>)}
     </div>
-    {!images.length && !error ? <p role="status" className="text-micro text-muted">Loading looks…</p> : null}
+    {!images.length && !error ? <p role="status" className="text-micro text-muted">Loading styles…</p> : null}
 
     <Slider mixed={mixedIntensity} label="Intensity" tip={CONTROL_TIPS.intensity} min={0} max={100} defaultValue={70} value={Math.round((value.intensity ?? .7) * 100)} disabled={disabled} onChange={amount => onIntensity(amount / 100, false)} onRelease={amount => onIntensity(amount / 100, true)} />
   </>;

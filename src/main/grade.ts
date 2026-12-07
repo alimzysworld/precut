@@ -14,7 +14,7 @@ import { mkdirInShoot } from "./shoot-dir";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { checkoutFile } from "./bundle-paths";
+import { promptPath } from "./bundle-paths";
 import type { BasicAdjust, Clip, ClipMeta, Grade, LookPreset, PieceLook, Shoot } from "../shared/schema";
 import { MIXER_HUES, mixerTransform, normalizeMixer } from "./mixer";
 export { mixerTransform, normalizeMixer, validMixer } from "./mixer";
@@ -848,7 +848,7 @@ export function estimateAutoBasic(measurements: BasicMeasurement[]): BasicAdjust
 }
 
 export function pieceExposureNote(exposure: PieceExposure): string {
-  return `Exposure ${exposure.stops >= 0 ? "+" : ""}${exposure.stops.toFixed(3)} stops before look; rolloff ${exposure.rolloff.toFixed(2)}; face luma ${exposure.before.toFixed(3)} → ${exposure.after.toFixed(3)}. Clip LUT is neutral to piece exposure.`;
+  return `Exposure ${exposure.stops >= 0 ? "+" : ""}${exposure.stops.toFixed(3)} stops before the colour style; rolloff ${exposure.rolloff.toFixed(2)}; face luma ${exposure.before.toFixed(3)} → ${exposure.after.toFixed(3)}. Clip LUT is neutral to piece exposure.`;
 }
 export function pieceExposureReadmeTable(pieces: { clipId: string; s: number; e: number; exposure: PieceExposure }[]): string {
   return ["Clip | Source in–out (s) | Exposure (stops) | Rolloff | Face luma before → after",
@@ -874,11 +874,8 @@ export async function gradeFilter(grade: CameraGrade, options: LutOptions = {}):
 }
 
 async function promptFile(): Promise<string> {
-  const candidates = [path.join(process.cwd(), "prompts", "grade.md"), checkoutFile("prompts/grade.md")];
-  for (const file of candidates) {
-    try { return await fs.readFile(file, "utf8"); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-  }
+  try { return await fs.readFile(promptPath("grade.md"), "utf8"); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   throw new Error("The grade prompt (prompts/grade.md) is missing.");
 }
 
@@ -925,7 +922,7 @@ function renderFrame(args: string[]): Promise<void> {
     child.stderr.on("data", (data: Buffer) => { stderr = (stderr + data.toString()).slice(-4000); });
     const timer = setTimeout(() => child.kill("SIGKILL"), 30_000);
     child.once("error", error => { clearTimeout(timer); reject(error); });
-    child.once("close", code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`Couldn't render the look frame: ${stderr}`)); });
+    child.once("close", code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error(`Couldn't render the colour frame: ${stderr}`)); });
   });
 }
 /** Read source media only; cache thumbnails by source fingerprint, time, look
@@ -942,12 +939,12 @@ export async function renderLookPreviews(root: string, clipId: string, t: number
   return previewActivity(root, clipId, () => renderPreviewGallery(root, clipId, t, options));
 }
 function previewActivity(root: string, clipId: string, work: () => Promise<LookPreview[]>, lane: "draft" | "background" = "background"): Promise<LookPreview[]> {
-  return runActivity({ kind: "looks", root: root || null, target: clipId ? { clipId } : null, label: "Preparing look previews", cancelable: true },
+  return runActivity({ kind: "looks", root: root || null, target: clipId ? { clipId } : null, label: "Preparing style previews", cancelable: true },
     activity => withRenderSlot(activity, work, lane), { renderLane: lane });
 }
 async function renderPreviewGallery(root: string, clipId: string, t: number, options: LookPreviewOptions, sampleId: SampleFrame = "daylight", tileOnly = false): Promise<LookPreview[]> {
   if (!Number.isFinite(t) || t < 0) throw new Error("Choose a valid frame time.");
-  if (options.preset !== undefined && !isLookPreset(options.preset)) throw new Error("Choose a look from the gallery.");
+  if (options.preset !== undefined && !isLookPreset(options.preset)) throw new Error("Choose a style from the gallery.");
   const sample = !root && !clipId;
   const shoot = sample ? null : JSON.parse(await fs.readFile(path.join(path.resolve(root), ".sidething", "index.json"), "utf8")) as Shoot;
   const clip = shoot?.clips.find(entry => entry.id === clipId);

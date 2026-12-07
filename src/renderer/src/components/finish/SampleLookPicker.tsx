@@ -34,7 +34,7 @@ export function SampleLookPicker({ value, disabled, onChoose, onReady }: { value
       const dpr = window.devicePixelRatio || 1;
       for (const look of EDIT_LOOKS) { gpu.draw(look.id, .7, Math.round(92 * dpr), Math.round(78 * dpr)); tiles[look.id] = canvas.current.toDataURL("image/jpeg", .92); }
       setImages(tiles); draw(); onReady?.(true);
-    }).catch(() => { if (active) setError("Couldn't show the looks. Reopen this step to try again."); });
+    }).catch(() => { if (active) setError("Couldn't show the styles. Reopen this step to try again."); });
     const resize = new ResizeObserver(draw); if (canvas.current) resize.observe(canvas.current);
     const release = () => setBefore(false);
     const keyup = (event: KeyboardEvent) => { if (event.code === "Space") release(); };
@@ -42,19 +42,19 @@ export function SampleLookPicker({ value, disabled, onChoose, onReady }: { value
     return () => { active = false; resize.disconnect(); renderer.current?.dispose(); renderer.current = undefined; window.removeEventListener("keyup", keyup); window.removeEventListener("blur", release); };
   }, []);
   useEffect(draw, [value, hover, before]);
-  useShortcuts("setup", [{ id: "setup-compare", keys: ["Space"], label: "Hold to compare your look", scope: "setup", enabled: !disabled, handler: () => setBefore(true) }]);
+  useShortcuts("setup", [{ id: "setup-compare", keys: ["Space"], label: "Hold to compare your style", scope: "setup", enabled: !disabled, handler: () => setBefore(true) }]);
   const shown = EDIT_LOOKS.find(look => look.id === (hover ?? value.preset));
   const choose = (preset: string) => { setHover(null); void onChoose({ ...value, preset, words: null }); };
   return <div className="setup-look">
-    <button type="button" className="setup-look-preview" aria-label="Hold to compare your look" title="Hold to compare · Space" disabled={disabled}
+    <button type="button" className="setup-look-preview" aria-label="Hold to compare your style" title="Hold to compare · Space" disabled={disabled}
       onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); setBefore(true); }} onPointerUp={() => setBefore(false)} onPointerCancel={() => setBefore(false)} onLostPointerCapture={() => setBefore(false)} onBlur={() => setBefore(false)}>
       <img src={photo} alt="Hong Kong street signs and lights at night" /><canvas ref={canvas} aria-hidden="true" />
       <span className="setup-look-name"><b>{before ? "Before" : shown?.name}</b><span>{shown?.description}</span></span><span className="setup-look-hold">Hold to compare</span>
     </button>
-    <div className="setup-look-controls"><div role="group" aria-label="Look families" className="flex flex-wrap gap-1">{LOOK_FAMILIES.map(name => <button type="button" key={name} className="look-chip" aria-pressed={family === name} onClick={() => { setFamily(name); const section = strip.current?.querySelector<HTMLElement>(`[data-family="${name}"]`); if (section && strip.current) strip.current.scrollLeft = section.offsetLeft - strip.current.offsetLeft; }}>{name}</button>)}</div>
+    <div className="setup-look-controls"><div role="group" aria-label="Style families" className="flex flex-wrap gap-1">{LOOK_FAMILIES.map(name => <button type="button" key={name} className="look-chip" aria-pressed={family === name} onClick={() => { setFamily(name); const section = strip.current?.querySelector<HTMLElement>(`[data-family="${name}"]`); if (section && strip.current) strip.current.scrollLeft = section.offsetLeft - strip.current.offsetLeft; }}>{name}</button>)}</div>
       <Slider label="Intensity" min={0} max={100} step={1} defaultValue={70} value={Math.round((value.intensity ?? .7) * 100)} disabled={disabled} onChange={amount => void onChoose({ ...value, intensity: amount / 100 })} />
     </div>
-    <div ref={strip} className="setup-look-strip" role="group" aria-label="Look gallery" onMouseLeave={() => setHover(null)}>{LOOK_FAMILIES.map(name => <section key={name} data-family={name} className="setup-look-family"><h3>{name}</h3><div>{EDIT_LOOKS.filter(look => look.family === name).map(look => <button type="button" key={look.id} aria-label={look.name} aria-pressed={value.preset === look.id} disabled={disabled} className="setup-look-tile" title={look.description} onMouseEnter={() => setHover(look.id)} onFocus={() => setHover(look.id)} onBlur={() => setHover(null)} onClick={() => choose(look.id)}><img src={images[look.id] ?? photo} alt="" /><span>{look.name}</span></button>)}</div></section>)}</div>
+    <div ref={strip} className="setup-look-strip" role="group" aria-label="Style gallery" onMouseLeave={() => setHover(null)}>{LOOK_FAMILIES.map(name => <section key={name} data-family={name} className="setup-look-family"><h3>{name}</h3><div>{EDIT_LOOKS.filter(look => look.family === name).map(look => <button type="button" key={look.id} aria-label={look.name} aria-pressed={value.preset === look.id} disabled={disabled} className="setup-look-tile" title={look.description} onMouseEnter={() => setHover(look.id)} onFocus={() => setHover(look.id)} onBlur={() => setHover(null)} onClick={() => choose(look.id)}><img src={images[look.id] ?? photo} alt="" /><span>{look.name}</span></button>)}</div></section>)}</div>
     {error ? <p role="alert" className="text-small text-danger">{error}</p> : null}
   </div>;
 }

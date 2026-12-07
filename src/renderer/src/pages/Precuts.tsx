@@ -1,3 +1,4 @@
+import {cutawayAt,cutawayName} from '../../../shared/layout-source';
 import { ClipNames, NamedMessage } from "../components/ClipNames";
 import { refreshShootWhenQuiet } from "../hooks/quietShoot";
 import { pieceName } from "../../../shared/clip-name";
@@ -901,8 +902,8 @@ function Workspace({ shoot, onShootChange }: { shoot: Shoot; onShootChange: (sho
       catch { /* main validates and refuses it in words */ }
     }
     if (after) showDoc(after);
-    const label = edit ? edit.kind === "captionWord" ? "change caption word" : isSoundAdjustment(edit, base?.version ?? version) ? "change clip sound" : "change clip look"
-      : Object.keys(change).some(key => key === "music" || key === "audio") ? "change sound" : Object.keys(change).some(key => ["captions", "titles", "framing", "energy", "aspect", "transition", "cutToBeat"].includes(key)) ? "change finish" : "change look";
+    const label = edit ? edit.kind === "captionWord" ? "change caption word" : isSoundAdjustment(edit, base?.version ?? version) ? "change clip sound" : "change clip colour"
+      : Object.keys(change).some(key => key === "music" || key === "audio") ? "change sound" : Object.keys(change).some(key => ["captions", "titles", "framing", "energy", "aspect", "transition", "cutToBeat"].includes(key)) ? "change finish" : "change colour";
     const step = { label, undo: () => { if (selectedCutRef.current === id) showDoc(prior); }, redo: () => { if (selectedCutRef.current === id && after) showDoc(after); } };
     const sent = edit && base ? sentEdit(edit, base.timeline) : edit;
     const saved = await h.pending(step, async (from, strict) => {
@@ -1298,6 +1299,7 @@ function Workspace({ shoot, onShootChange }: { shoot: Shoot; onShootChange: (sho
   // A legacy burned-in preview may contain the removed background effect.
   // Wait for the current live plan instead of briefly showing that old movie.
   const src = previewSrc(activeVersion?.pieceFx?.some(fx => fx?.background?.mode === "blur") ? null : activeVersion?.preview ?? null);
+  const shownCutaway = documentVersion && (panel === 'look' || panel === 'clips') ? cutawayAt(documentVersion,timeline,time) : undefined;
   const aspect = timeline ? timeline.width / timeline.height : aspects[activeKey] ?? (cut && version ? cutAspect(cut, version, skills, []) : 16 / 9);
   const listItems: EditListItem[] = cards.map(card => {
     const focused = selectedId === card.id;
@@ -1363,7 +1365,7 @@ function Workspace({ shoot, onShootChange }: { shoot: Shoot; onShootChange: (sho
             : <><p className="text-body text-muted">Start an edit and add clips from your footage.</p><button type="button" className={`st-button-primary rounded-full px-4 py-2 text-small text-white ${FOCUS}`} disabled={savingCut} onClick={() => void saveNewEdit()}>Start an edit</button></> : null}</div> : activeVersion && timeline && !timeline.pieces.length ? <div className="flex max-w-sm flex-col items-center gap-3 p-6 text-center"><SectionHeader as="h2" className="text-title font-medium">Your blank edit</SectionHeader><p className="text-body text-muted">Choose footage to start this edit.</p><button type="button" className={`st-button-primary rounded-full px-4 py-2 text-small text-white ${FOCUS}`} onClick={() => browseMedia()}>Add clips</button></div> : activeVersion && !timeline && !draftFailed ? <p role="status" className="text-small text-muted">Loading draft…</p> : activeVersion && draftFailed && !src ? <InlineError className="max-w-sm p-6 text-center text-small text-muted">{draftPlayback?.error ?? "Couldn't open live playback. Reopen this edit to try again."}</InlineError> : undefined}
         </Stage></PanelBoundary>
       </div>
-      <Sheet selectedName={selectedPiece === null || !documentVersion ? undefined : pieceName(shoot, documentVersion, selectedPiece)} selectedCount={selectedPieces.length} panel={panel} browsing={panel === "clips" && browsing} scope={scope} selectedPiece={selectedPiece} onScope={setScope} onClose={closeSheet}>
+      <Sheet selectedName={shownCutaway ? cutawayName(shownCutaway,shoot.clips) : selectedPiece === null || !documentVersion ? undefined : pieceName(shoot, documentVersion, selectedPiece)} selectedCount={shownCutaway ? 1 : selectedPieces.length} panel={panel} browsing={panel === "clips" && browsing} scope={scope} selectedPiece={shownCutaway?.piece ?? selectedPiece} onScope={setScope} onClose={closeSheet}>
         {panel === "clips" && browsing && version ? <div data-clips-browse className="flex min-h-0 flex-1 flex-col"><button type="button" onClick={backToClips} className={`self-start px-3.5 pb-1 text-[15px] font-semibold text-accent ${FOCUS}`}>‹ Clips</button><LibraryView key={`${cut?.cutId}:media:${replaceTarget ?? "all"}`} root={shoot.root} media={{ shoot, cuts, version, replacePiece: replaceTarget, busy: editing, source, getSource:()=>sourceRangeNow.current, onSource:previewSource, onEscape:()=>source?setSource(null):backToClips(), onEdit: editCut, onClose: closeSheet, onShootChange }} /></div> : cut && version ? <PanelBoundary label="this panel" resetKey={`${draftKey}:${panel}`}><FinishPanel transformMode={transformMode} onTransformMode={setTransformMode} selectedPieces={selectedPieces} onLookFinish={async options => !!await saveLiveLook(options)} onLookEdit={saveLiveLook} onPreviewEdit={previewEdit} onLiveTexture={setLookTexture} onPreviewPiece={setLookPreviewPiece} panel={panel} onPanelChange={setPanel} onAskContext={setAskScreen} voice={voice} scope={scope} cut={cut} drafting={regenerating || stageActivity?.kind === "cut"} onRegenerate={regenerate} actionsDisabled={savingCut || Boolean(state.pending)} selectedJoin={panel === "pace" ? selectedJoin : null} onCloseJoin={() => setSelectedJoin(null)} searchControl={searchControl} selectedPiece={selectedPiece} onClosePiece={clearPiece} onSelectPiece={selectPiece} onEdit={editCut} player={player} timeline={timeline} key={cut.cutId} cutId={cut.cutId} shoot={shoot} version={documentVersion!} skills={skills} time={time} aspect={aspect} busy={editing || regenerating || Boolean(stageActivity)} captionSource={(timeline as (DraftTimeline & { captionSource?: CaptionSource }) | null)?.captionSource} onLiveTitles={titles => setLiveTitles({ key: draftKey, titles })} onLiveLook={choice => setLiveChoice({ key: playbackKey, look: choice })} onFinish={finishCut} /></PanelBoundary> : <p className="p-5 text-small text-muted">Choose an edit to adjust its finish.</p>}
       </Sheet>
       <Rail panel={panel} onToggle={togglePanel} />

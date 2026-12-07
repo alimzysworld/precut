@@ -35,7 +35,7 @@ export async function writeEditorColour(i: EditorInput, folder: string, editor: 
     entries.push({name:p.name,parentName:cuts[p.owner]?.seg?.marker ?? null,localStartFrame:Math.round(p.s*i.template.fps)-Math.round((plan.items[p.owner]?.startS ?? 0)*i.template.fps),source:original.file,startFrame:Math.round(p.s*i.template.fps),endFrame:Math.round((p.s+p.d)*i.template.fps),lut,stages});
   }
   await fs.writeFile(path.join(folder,'LUTs','clips.json'),JSON.stringify({fps:i.template.fps,entries},null,2)+'\n');
-  const notes=['Colour LUTs are in LUTs/clips.json. The numbered stage files are byte-identical to precut\'s camera conversion, measured balance and per-piece look tables; apply them in that order. Each piece also has one composed LUT for editors with a single slot (33-point resampling).'];
+  const notes=['Colour LUTs are in LUTs/clips.json. The numbered stage files are byte-identical to precut\'s camera conversion, measured balance and per-piece colour tables; apply them in that order. Each piece also has one composed LUT for editors with a single slot (33-point resampling).'];
   if(editor==='resolve') {
     await fs.copyFile(await resource('resources/resolve-apply.py'),path.join(folder,'resolve-apply.py'));
     notes.push('Resolve Studio scripting is required: open the imported timeline, then run resolve-apply.py from the scripting console. Add the package LUTs folder to Resolve custom LUT locations and refresh LUTs first. The script applies each matching clip LUT and attempts to import Subtitles.srt; it reports unmatched compounds and unsupported subtitle import instead of silently skipping them.');

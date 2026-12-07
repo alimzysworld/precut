@@ -48,7 +48,8 @@ export const CLI_MCP_TOOLS: Tool[] = [
   operationTool("relink_shoot", "Relink a registered shoot, including an offline old path, to its moved folder. Uses the app's footage identity checks and preserves analysis and cut versions.", { shoot: shootArgument, folder: { ...shootArgument, description: "Existing new folder path containing the same footage." } }, ["shoot", "folder"]),
   operationTool("retry_stage", "Retry one processing stage through the app's guards, preserving finished stages. Waits for completion. Ideas, drafts and judging may call the configured AI engine.", { shoot: shootArgument, stage: { type: "string", enum: [...stages], description: "Processing stage to retry, or an optional check (framing, quality, fillers) that failed." } }, ["shoot", "stage"]),
   operationTool("set_format", "Reframe a saved cut through finishCut, creating a new version and preserving timing, originals and earlier versions. No model call.", { shoot: shootArgument, cut: cutArgument, aspect: { type: "string", enum: [...aspects], description: "Output aspect ratio." }, version: versionArgument }, ["shoot", "cut", "aspect"]),
-  operationTool("set_look", "Set a gallery look, Fade or Diffusion in one undoable version. Optional piece applies only to that clip. No model call.", { shoot: shootArgument, cut: cutArgument, preset: { type: "string", enum: LOOKS.map(look => look.id) }, intensity: { type: "number", minimum: 0, maximum: 1 }, fade: { type: "number", minimum: 0, maximum: 100 }, diffusion: { type: "number", minimum: 0, maximum: 100 }, piece: { type: "integer", minimum: 0 }, version: versionArgument }, ["shoot", "cut"]),
+  operationTool("trash_cut", "Move one edit to the shoot's trash, exactly as Delete edit in the Edits list: recoverable for 30 days, never touches exports or original footage. Only when the person asks for that edit to go.", { shoot: shootArgument, cut: cutArgument }, ["shoot", "cut"]),
+  operationTool("set_look", "Set a gallery colour style, Fade or Diffusion in one undoable version. Optional piece applies only to that clip. No model call.", { shoot: shootArgument, cut: cutArgument, preset: { type: "string", enum: LOOKS.map(look => look.id) }, intensity: { type: "number", minimum: 0, maximum: 1 }, fade: { type: "number", minimum: 0, maximum: 100 }, diffusion: { type: "number", minimum: 0, maximum: 100 }, piece: { type: "integer", minimum: 0 }, version: versionArgument }, ["shoot", "cut"]),
 ];
 
 function shootPath(value: string): string {
@@ -259,6 +260,12 @@ async function runOperationOwned(name: string, args: Record<string, unknown>, pr
       await retryStage(root, args.stage as ProcessingStageId | OptionalCheckId);
       return shootProgress(root);
     }
+    case "trash_cut": {
+      const cut = await findCut(root, textArg(args, "cut"));
+      const { deleteCut } = await import("./cuts");
+      await deleteCut(root, cut.cutId);
+      return { root, trashed: cut.cutId, title: cut.title, note: "In the shoot's trash for 30 days." };
+    }
     case "set_format":
     case "set_look": {
       const options: NonNullable<Parameters<typeof finishCut>[3]> = {};
@@ -270,7 +277,7 @@ async function runOperationOwned(name: string, args: Record<string, unknown>, pr
         if (typeof args.preset === "string") options.preset = args.preset;
         for (const key of ["fade", "diffusion"] as const) if (args[key] !== undefined && (typeof args[key] !== "number" || !Number.isFinite(args[key]) || args[key] < 0 || args[key] > 100)) throw new Error(`${key} must be a number from 0 to 100.`);
         if (args.fade !== undefined) options.filmFade = args.fade as number;
-        if (!["preset", "intensity", "fade", "diffusion"].some(key => args[key] !== undefined)) throw new Error("Choose a look, Fade or Diffusion.");
+        if (!["preset", "intensity", "fade", "diffusion"].some(key => args[key] !== undefined)) throw new Error("Choose a colour style, Fade or Diffusion.");
         if (args.intensity !== undefined) {
           if (typeof args.intensity !== "number" || !Number.isFinite(args.intensity) || args.intensity < 0 || args.intensity > 1) throw new Error("intensity must be a number from 0 to 1.");
           if (args.preset === undefined && args.piece === undefined) throw new Error("Choose a gallery preset when changing its intensity.");
@@ -290,7 +297,7 @@ async function runOperationOwned(name: string, args: Record<string, unknown>, pr
         }
         if (args.diffusion !== undefined) options.detail = normalizeDetail({diffusion:args.diffusion as number},saved.grade?.detail);
       }
-      progress(name === "set_format" ? "setting format" : "setting look");
+      progress(name === "set_format" ? "setting format" : "setting colour");
       return finishCut(root, cut.cutId, version, options);
     }
     case "list_ideas": {
@@ -380,7 +387,7 @@ precut focus <shoot> ["direction" | ""]
 precut relink <shoot> <folder>
 precut retry <shoot> <stage>
 precut format <shoot> <cut> <9:16|16:9|1:1|4:5> [--version n]
-precut look <shoot> <cut> <preset> [--intensity 0..1] [--version n]
+precut look <shoot> <cut> <preset>  (colour style) [--intensity 0..1] [--version n]
 precut ideas <shoot> [--more] ["a line or a link"]
 precut cut <shoot> <idea-id | "a concept"> [--length 20] [--type vlog]
 precut cuts <shoot>
@@ -399,8 +406,8 @@ A failure prints one plain line; add --verbose to see the log behind it.
 Piece indexes start at 0; cuts/list_cuts includes their source take ids.
 status returns library summaries (including offline shoots); progress reads stages and findings.
 focus reads unless direction is supplied; "" clears it without a model call.
-Retry stages: ${stages.join(", ")}. Format and look preserve previous versions.
-Look presets: ${LOOKS.map(look => look.id).join(", ")}.
+Retry stages: ${stages.join(", ")}. Format and colour preserve previous versions.
+Colour styles: ${LOOKS.map(look => look.id).join(", ")}.
 export makes an MP4 unless --to names an editor; it prints the same Done line and file as the app's export sheet.
 tools lists every tool precut's MCP server offers; tool runs one with its JSON arguments, exactly as Claude Code would.
 While the precut app has a shoot open, changes to that shoot from here are refused until you close it; reads still work.
@@ -500,6 +507,14 @@ export async function runCli(argv: string[]): Promise<number> {
       }
       const [name, raw, ...extra] = positionals;
       if (!name || extra.length) throw new Error(`Usage: precut tool <name> '{"shoot":"My shoot"}'`);
+      // R5: trash_cut is the person's own command here, kept off the agent tool list.
+      if (name === "trash_cut") {
+        let trashArgs: unknown = {};
+        if (raw !== undefined) try { trashArgs = JSON.parse(raw); } catch { throw new Error("Give the tool's arguments as one JSON object, in single quotes."); }
+        if (!trashArgs || typeof trashArgs !== "object" || Array.isArray(trashArgs)) throw new Error("Give the tool's arguments as one JSON object.");
+        printResult(await runOperation(name, trashArgs as Record<string, unknown>), json);
+        return 0;
+      }
       if (!mcp.MCP_TOOLS.some(t => t.name === name)) throw new Error(`Unknown tool: ${name}. Run precut tools to list them.`);
       let toolArgs: unknown = {};
       if (raw !== undefined) try { toolArgs = JSON.parse(raw); } catch { throw new Error("Give the tool's arguments as one JSON object, in single quotes."); }

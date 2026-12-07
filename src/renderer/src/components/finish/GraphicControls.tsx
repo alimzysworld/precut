@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { CutEdit, MotionGraphic, OverlayItem, TitleTrack } from "../../../../shared/schema";
-import { buildFromTemplate, graphicSource, graphicTemplates, templateInfo, type TemplateParam } from "../../../../main/graphics/templates";
+import { buildFromTemplate, graphicSource, graphicTemplates, PLAIN_TEXT_PLACEMENT, templateInfo, type TemplateParam } from "../../../../main/graphics/templates";
 import { Plus } from "../icons";
 import { Button, FOCUS, SectionHeader } from "../ui";
 import { MotionControls, type MotionSource } from "./MotionControls";
@@ -21,10 +21,20 @@ function themeOf(titles?: TitleTrack | null) {
   return { font: style?.font ?? titles?.font, accent: style?.accent, ink: style?.primary };
 }
 
+function plainTextEdit(duration: number, titles?: TitleTrack | null): CutEdit {
+  const graphic = buildFromTemplate("plain-text", {}, themeOf(titles), { durationS: duration });
+  return { kind: "overlay", op: "add", source: "", item: { graphic, s: 0, e: duration, ...PLAIN_TEXT_PLACEMENT, corner: "square", enter: "none", exit: "none", sound: null } };
+}
+
+export function AddText({ duration, titles, busy, onEdit }: { duration: number; titles?: TitleTrack | null; busy: boolean; onEdit: (edit: CutEdit) => unknown }) {
+  return <Button disabled={busy || !duration} onClick={() => void onEdit(plainTextEdit(duration, titles))}><Plus size={13} />Add text</Button>;
+}
+
 export function AddGraphic({ time, duration, titles, busy, onEdit }: { time: number; duration: number; titles?: TitleTrack | null; busy: boolean; onEdit: (edit: CutEdit) => unknown }) {
   const [open, setOpen] = useState(false), [note, setNote] = useState<string | null>(null);
   const kinds = [...new Set(graphicTemplates().map(t => t.kind))];
   function add(id: string) {
+    if (id === "plain-text") { setOpen(false); setNote(null); void onEdit(plainTextEdit(duration, titles)); return; }
     const info = templateInfo(id)!;
     const room = duration - time;
     if (room < 0.8) { setNote("Move the playhead earlier to add a graphic."); return; }
@@ -90,5 +100,28 @@ export function GraphicDesign({ item, busy, onEdit, motion, onPreview }: { item:
       <textarea aria-label={`Graphic ${key}`} spellCheck={false} rows={key === "js" ? 6 : 8} disabled={busy} value={code[key]} onChange={event => setCode({ ...code, [key]: event.target.value })} className={`${field} font-mono text-[11px] leading-snug`} /></label>)}
       <div className="flex gap-2"><Button variant="primary" disabled={busy} onClick={() => void send({ ...graphic, html: code.html, css: code.css, ...(code.js.trim() ? { js: code.js } : { js: undefined }) })}>Apply</Button><Button disabled={busy} onClick={() => setCode(null)}>Close</Button></div></div>
       : <Button disabled={busy} onClick={() => setCode({ html: graphic.html, css: graphic.css, js: graphic.js ?? "" })}>Edit design</Button>}
+  </div>;
+}
+
+/** Plain text keeps just the words and their fill, using the same graphic rebuild and overlay edits. */
+export function PlainTextDesign({ item, busy, onCommit, onPreview }: { item: OverlayItem; busy: boolean; onCommit: (patch: Partial<OverlayItem>) => unknown; onPreview?: (graphic: MotionGraphic | null) => void }) {
+  const graphic = item.graphic!, source = graphicSource(graphic)!;
+  const [text, setText] = useState(String(source.params.text ?? ""));
+  const [look, setLook] = useState(String(source.params.look ?? "plain"));
+  useEffect(() => { setText(String(source.params.text ?? "")); setLook(String(source.params.look ?? "plain")); }, [graphic]);
+  function build(words: string, fill: string) {
+    return buildFromTemplate("plain-text", { text: words, look: fill }, source.theme, { durationS: graphic.durationS, layer: graphic.layer });
+  }
+  function save(words: string, fill: string) {
+    if (!words.trim()) return;
+    if (words === source.params.text && fill === source.params.look) return;
+    void onCommit({ graphic: build(words, fill) });
+  }
+  return <div className="space-y-2">
+    <label className="block space-y-1 text-[12px] text-muted"><span>Text</span><textarea autoFocus aria-label="Text on video" maxLength={140} rows={3} disabled={busy} value={text} className={field}
+      onChange={event => { setText(event.target.value); onPreview?.(event.target.value.trim() ? build(event.target.value, look) : null); }} /></label>
+    {!text.trim() ? <p role="alert" className="text-[11px] text-muted">Enter some text to put on the video.</p> : null}
+    <div aria-label="Text look" className="flex flex-wrap gap-1.5">{(["plain", "box", "dark"] as const).map(value => <button key={value} type="button" aria-pressed={look === value} disabled={busy}
+      onMouseDown={event => event.preventDefault()} onClick={() => { setLook(value); save(text, value); }} className={`rounded-lg px-3 py-1.5 text-[12px] ${look === value ? "bg-accent/15 text-accent" : "bg-ink/[0.06] hover:bg-ink/[0.1]"} ${FOCUS}`}>{value === "plain" ? "Plain" : value === "box" ? "White box" : "Dark box"}</button>)}</div>
   </div>;
 }

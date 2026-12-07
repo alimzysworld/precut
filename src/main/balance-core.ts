@@ -38,7 +38,7 @@ export interface BalanceIntent { key: BalanceKey; keep: number; why?: string; su
 export const DEFAULT_INTENT: BalanceIntent = { key: 'normal', keep: .5 };
 export function intentPrompt(frames: Pick<BalanceFrame,'id'>[], allowed: Set<string>): string {
   const positions = frames.map((f,i)=>`Image ${Math.floor(i/24)+1} position ${i%24+1}=${f.id}`).join(', ');
-  return `Each picture is one source clip from a video edit, shown under the edit's chosen look. precut measures every clip itself and sets exposure, white and black points, contrast and white balance from the 10-bit source. Your only job is the creative intent of the light, so that correction keeps it.
+  return `Each picture is one source clip from a video edit, shown under the edit's chosen colour style. precut measures every clip itself and sets exposure, white and black points, contrast and white balance from the 10-bit source. Your only job is the creative intent of the light, so that correction keeps it.
 For each clip return:
 - key: "low" when the scene is meant to look dark (night, a dim bar, candlelight, a cinema), "bright" when it is meant to look bright and airy (sunny beach, snow, a white studio), otherwise "normal". Judge what the moment is, not how the camera exposed it: an underexposed daytime cafe is still "normal".
 - keep: how much of the light's own colour to keep, 0 to 1. 1 keeps it fully (warm lamp light, golden hour, neon, a night street), 0 makes greys neutral (overcast daylight with a camera cast, office light). Most clips sit between.

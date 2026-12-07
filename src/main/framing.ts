@@ -2,6 +2,7 @@ import { clipName } from "../shared/clip-name";
 import type { Clip, SubjectSample, FramingChoice, CutVersion } from "../shared/schema";
 import type { CutItem } from "./export";
 import { shakeCorrections, type MotionAnalysis } from "./motion";
+import { joinFacePair } from "./join-faces";
 import type { CutFraming } from "./preview";
 
 const median = (values: number[]): number => {
@@ -289,6 +290,8 @@ export type RectKey = SourceRect & { t: number };
 export function framingChoice(version: Pick<CutVersion, "framing" | "pieceFx">, piece: number): FramingChoice {
   return version.pieceFx?.[piece]?.framing ?? version.framing ?? { mode: "off" };
 }
+/** Design reference for crop/punch limits, not the finished MP4 resolution.
+ * Keeping this capped preserves framing when delivery grows beyond a template. */
 export function framingReference(template: { width: number; height: number }, outputHeight = 1080): { w: number; h: number } {
   const ratio = Math.min(outputHeight, template.width, template.height) / Math.min(template.width, template.height);
   return { w: Math.round(template.width * ratio / 2) * 2, h: Math.round(template.height * ratio / 2) * 2 };
@@ -320,7 +323,8 @@ export function framingPlans(legacy: { plan: typeof import("./preview").cutFrami
     const previous = cuts[i - 1], oldPlan = plans[i - 1];
     if (choice.mode !== "off" && plan.match && plan.crop && previous?.seg && oldPlan?.crop) {
       const oldS = previous.inFrames / (previous.clipFpsR.num / previous.clipFpsR.den), end = Math.max(0, (previous.durTimelineFrames - 1) / fps);
-      const a = joinFace(previous.seg.clip, oldS + end), b = joinFace(cut.seg.clip, s);
+      const exact = joinFacePair(previous, oldS + end, cut, s);   // FACE1b: the faces on the join's own two frames
+      const a = exact?.a ?? joinFace(previous.seg.clip, oldS + end), b = exact?.b ?? joinFace(cut.seg.clip, s);
       const old = oldPlan.rects ? motionRectAt(oldPlan.rects, end) : legacy.at(oldPlan, end);
       if (a && b && old) {
         const meta = cut.seg.clip.meta!, before = previous.seg.clip.meta!;

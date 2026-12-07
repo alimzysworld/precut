@@ -109,4 +109,4 @@ bash scripts/verify-signed.sh "$APP" "$DMG" ${PRECUT_SKIP_NOTARIZE:+--signed-onl
 echo
 echo "precut $VERSION ready in $OUT:"
 ls -l "$DMG" "$ZIP" "$OUT/latest-mac.yml" "$OUT/$(basename "$FFSOURCE")"
-echo "Next: hand back to Claude to commit the public tree, tag v$VERSION and attach precut.dmg, precut.zip, precut.zip.blockmap, latest-mac.yml and $(basename "$FFSOURCE")."
+echo "Next: hand back to Claude to bump the Homebrew cask (alimzysworld/homebrew-precut Casks/precut.rb: version, sha256), commit the public tree, tag v$VERSION and attach precut.dmg, precut.zip, precut.zip.blockmap, latest-mac.yml and $(basename "$FFSOURCE")."

@@ -13,6 +13,7 @@ import { anglePictures } from './angles';
 import { layoutPictures } from './layouts';
 import { fullRegion, TITLE_CARD_BASE, type Rect, layoutSourceTime } from './layout-math';
 import { getPreferences } from './settings';
+import { isFullFrameCutaway } from '../shared/layout-presets';
 
 export interface PictureClip {
   transform?: import('../shared/schema').ClipTransform;
@@ -26,7 +27,12 @@ export type PictureRender = (key: unknown, extension: string, render: (out: stri
 export type PictureFFmpeg = (args: string[], duration: number) => Promise<void>;
 export type PictureCommand = (binary: string, args: string[]) => Promise<void>;
 export function flattenedLayouts(layouts:import('../shared/schema').CutVersion['layouts']) {
-  return layouts?.some(l=>l?.kind==='scene'&&((l.radius??16)>0||l.id?.includes('bubble')||l.boxes?.a?.circle||l.boxes?.b?.circle||l.background?.kind!=='colour'||l.transition!=='cut'))??false;
+  return layouts?.some(l => {
+    if (l?.kind !== 'scene') return false;
+    const mask = !isFullFrameCutaway(l) && ((l.radius ?? 16) > 0 || l.id?.includes('bubble') || l.boxes?.a?.circle || l.boxes?.b?.circle);
+    return mask || l.background?.kind !== 'colour' || l.transition !== 'cut'
+      || Object.values(l.sources ?? {}).some(source => source?.look !== undefined || source?.transform !== undefined);
+  }) ?? false;
 }
 export function flattenedTransforms(version:Pick<import('../shared/schema').CutVersion,'pieceFx'|'layouts'>,editor='finalcut'){
   return !!version.pieceFx?.some(f=>f?.transform&&(version.layouts?.some(Boolean)||editor==='premiere'&&(f.transform.flipH||f.transform.flipV)));
@@ -68,7 +74,7 @@ export async function editorPictures(i: EditorInput): Promise<PictureClip[]> {
     const fitRegion = { x: region.x + (region.w - clip.meta.width * fit / width) / 2,
       y: region.y + (region.h - clip.meta.height * fit / height) / 2,
       w: clip.meta.width * fit / width, h: clip.meta.height * fit / height };
-    const transform=version.pieceFx?.[p.piece ?? -1]?.transform;
+    const transform=p.layoutSource?.transform??version.pieceFx?.[p.piece ?? -1]?.transform;
     return [{ clip, name: `${cuts[owner]?.seg?.marker ?? `Picture ${p.piece! + 1}`} / ${clip.id}`, s: p.startS, d: p.endS - p.startS,
       transform,...(transform?{transformRegion:region}:{}), owner, piece:p.piece, track: p.layer+(timed?1:0), keys: timedKeys,
       frames: p.frame ? Array.from({length:Math.ceil((p.endS-p.startS)*fps-1e-7)+1},(_,n)=>{const t=Math.min(p.endS-p.startS,n/fps);return {t,...pictureFrameAt(p.frame!,p.startS+t)};}) : [{ t: 0, ...fullRegion }, { t: p.endS - p.startS, ...fullRegion }],

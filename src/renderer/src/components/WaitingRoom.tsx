@@ -27,7 +27,7 @@ type BriefKey = "purpose" | "going" | "feel" | "music" | "length";
 export const OPENING: { key: BriefKey; lead: string; accent: string; hint: string; options: string[]; label: string }[] = [
   { key: "purpose", label: "For", lead: "What's this", accent: "footage for?", hint: "Pick any that fit. It helps precut look for the right moments.", options: ["Vlog", "Talking to camera", "Montage", "Tutorial", "Event"] },
   { key: "going", label: "Going to", lead: "Where is it", accent: "going?", hint: "Sets the length, crop and captions.", options: ["TikTok", "Instagram Reels", "YouTube Shorts", "YouTube"] },
-  { key: "feel", label: "Feel", lead: "How should it", accent: "feel?", hint: "Sets the pace, music and look.", options: ["Calm", "Funny", "High energy", "Cinematic"] },
+  { key: "feel", label: "Feel", lead: "How should it", accent: "feel?", hint: "Sets the pace, music and colour.", options: ["Calm", "Funny", "High energy", "Cinematic"] },
   { key: "music", label: "Music", lead: "What kind of", accent: "music?", hint: "precut picks tracks from your music folder to match.", options: ["Chill", "Upbeat", "Cinematic", "Hip-hop", "Acoustic"] },
   { key: "length", label: "Length", lead: "About how", accent: "long?", hint: "A rough target is fine.", options: ["15 s", "30 s", "60 s", "Longer"] },
 ];

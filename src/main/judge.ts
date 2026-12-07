@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { checkoutFile } from "./bundle-paths";
+import { promptPath } from "./bundle-paths";
 import type { Judgement, Shoot, ShootNotice, SubjectSample, Take, TakeMeasures, Word } from "../shared/schema";
 import { runModel, type Engine } from "./ai";
 import { effectiveClip, stepsChanged } from "./steps";
@@ -48,12 +48,13 @@ function fmt(s: number): string {
   return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
 }
 
+// The contact-sheet labels name a font file. Without one, ffmpeg's drawtext asks fontconfig, which walks every folder
+// under /System/Library/AssetsV2: with a macOS update downloaded there (~14,000 folders) each sheet took minutes and
+// takes looked stuck. Helvetica ships with every macOS; anywhere else fontconfig still picks one.
+const LABEL_FONT = fs.existsSync("/System/Library/Fonts/Helvetica.ttc") ? "fontfile=/System/Library/Fonts/Helvetica.ttc:" : "";
+
 function judgePromptPath(): string {
-  const fromCwd = path.join(process.cwd(), "prompts", "judge.md");
-  if (fs.existsSync(fromCwd)) return fromCwd;
-  const fromCheckout = checkoutFile("prompts/judge.md");
-  if (fs.existsSync(fromCheckout)) return fromCheckout;
-  return fromCwd;
+  return promptPath("judge.md");
 }
 
 function indexPath(root: string): string {
@@ -322,14 +323,14 @@ async function buildGrids(root: string, shoot: Shoot): Promise<{ file: string; c
         const timestamp = available[i].name.match(/_t(\d+(?:\.\d+)?)\.jpg$/)?.[1];
         const t = timestamp === undefined ? (available[i].index + .5) * (clip.meta?.durationS ?? 0) / clip.frames.length : Number(timestamp);
         const timeLabel = fmt(t).replace(/:/g, "\\:");
-        filters.push(`[${i}:v]format=yuv444p,scale=240:135:force_original_aspect_ratio=decrease,pad=240:135:(ow-iw)/2:(oh-ih)/2,setsar=1,drawtext=text='${timeLabel}':x=5:y=5:fontsize=17:fontcolor=white:box=1:boxcolor=black[v${i}]`);
+        filters.push(`[${i}:v]format=yuv444p,scale=240:135:force_original_aspect_ratio=decrease,pad=240:135:(ow-iw)/2:(oh-ih)/2,setsar=1,drawtext=${LABEL_FONT}text='${timeLabel}':x=5:y=5:fontsize=17:fontcolor=white:box=1:boxcolor=black[v${i}]`);
       });
       const labels = frames.map((_, i) => `[v${i}]`).join("");
       // One frame can't hstack, and rows must share a width to vstack: pad every row to 8 frames wide.
       filters.push(frames.length > 8 ? `${labels}xstack=inputs=${frames.length}:layout=${frames.map((_, i) => `${i % 8 * 240}_${Math.floor(i / 8) * 135}`).join("|")}:fill=black[row]`
         : frames.length > 1 ? `${labels}hstack=inputs=${frames.length}[row]` : `${labels}null[row]`);
       filters.push(
-        `[row]pad=${240 * 8}:ih+30:0:30:black,drawtext=text='${clip.id}':x=8:y=7:fontsize=19:fontcolor=white[final]`,
+        `[row]pad=${240 * 8}:ih+30:0:30:black,drawtext=${LABEL_FONT}text='${clip.id}':x=8:y=7:fontsize=19:fontcolor=white[final]`,
       );
       try { await execFfmpeg([
         "-y", "-v", "error", ...inputs,

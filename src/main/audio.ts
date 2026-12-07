@@ -61,13 +61,16 @@ export function normalizeAudio(finish: AudioFinish): AudioFinish {
   }
   return result;
 }
+const DENOISE_BLOCK = 480;
 export function voiceFilter(finish: AudioFinish, isolated = false): string {
   finish = normalizeAudio(finish);
   const filters: string[] = [];
   if (finish.clean) {
     if (!Number.isFinite(finish.denoise)) throw new Error("Voice denoise strength must be finite.");
     const mix = Math.max(0, Math.min(1, finish.denoise));
-    filters.push(`highpass=f=80,${isolated ? "" : `arnndn=m=${filterValue(modelFile())}:mix=${mix},`}` +
+    // arnndn works in 480-sample blocks and handles a final partial block differently on each run. 480 samples
+    // of silence keep every real sample in a whole block; the callers' apad,atrim=duration= cut back to length.
+    filters.push(`highpass=f=80,${isolated ? "" : `apad=pad_len=${DENOISE_BLOCK},arnndn=m=${filterValue(modelFile())}:mix=${mix},`}` +
       "deesser=i=0.15:m=0.3:f=0.5,acompressor=threshold=0.125:ratio=2:attack=30:release=250:makeup=1");
   }
   if (finish.eq?.low) filters.push(`bass=g=${finish.eq.low}:f=120:t=q:w=0.707`);

@@ -131,7 +131,7 @@ export const Stage = forwardRef<StageHandle, StageProps>(function Stage({ select
       </motion.div>)}
     </AnimatePresence>}
     {error ? <InlineError className="absolute inset-x-4 top-4 rounded-xl bg-[var(--primary-ink)]/80 p-3 text-center text-small text-[var(--media-ink)]">{error}</InlineError> : null}
-    {preview.bypassLook ? <span role="status" className="pointer-events-none absolute left-3 top-3 z-30 rounded-md bg-surface px-2 py-1 text-micro text-ink">Look off · Shift-D</span> : null}
+    {preview.bypassLook ? <span role="status" className="pointer-events-none absolute left-3 top-3 z-30 rounded-md bg-surface px-2 py-1 text-micro text-ink">Colour off · Shift-D</span> : null}
     {overlay}
     {source && <SourcePreview key={source.clip.id} {...source} focused={sourceFocused && source.focused} />}
     <span ref={zoomTag} hidden data-view-zoom className="pointer-events-none absolute bottom-14 left-3 z-30 rounded-md bg-surface px-2 py-1 text-micro text-ink" />
